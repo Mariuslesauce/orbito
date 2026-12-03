@@ -1,0 +1,22 @@
+{
+  "name": "orbito",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Orbito - jeu mobile a une touche",
+  "scripts": {
+    "sync": "cap sync ios",
+    "assets": "capacitor-assets generate --ios"
+  },
+  "dependencies": {
+    "@capacitor-community/admob": "9.0.0",
+    "@capacitor/core": "9.0.0",
+    "@capacitor/haptics": "9.0.0",
+    "@capacitor/ios": "9.0.0",
+    "@capacitor/preferences": "9.0.2",
+    "@capacitor/share": "9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "4.0.0",
+    "@capacitor/cli": "9.0.0"
+  }
+}

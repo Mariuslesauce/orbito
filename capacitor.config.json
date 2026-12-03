@@ -1,0 +1,11 @@
+{
+  "appId": "com.orbitogame.orbito",
+  "appName": "Orbito",
+  "webDir": "www",
+  "backgroundColor": "#140a33",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#140a33",
+    "scrollEnabled": false
+  }
+}

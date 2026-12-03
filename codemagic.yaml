@@ -1,0 +1,47 @@
+# Compilation de l'app iPhone dans le cloud (Codemagic), sans Mac.
+# Prérequis (une seule fois, voir GUIDE.md) :
+#  - une clé API App Store Connect ajoutée dans Codemagic sous le nom "Orbito ASC"
+#  - un certificat de distribution généré dans Codemagic (Team settings > Code signing identities)
+#  - l'app créée dans App Store Connect ; remplacer APP_STORE_APPLE_ID ci-dessous par son « Identifiant Apple » (un nombre)
+workflows:
+  ios-release:
+    name: Orbito iOS (App Store)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    integrations:
+      app_store_connect: Orbito ASC
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.orbitogame.orbito
+      vars:
+        APP_STORE_APPLE_ID: 0000000000
+      node: 24
+      xcode: latest
+    # Une compilation démarre à chaque envoi sur la branche "release" (ou via le bouton "Start new build")
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: release
+          include: true
+    scripts:
+      - name: Installer les dépendances
+        script: npm ci
+      - name: Copier le jeu dans le projet iOS
+        script: npx cap sync ios
+      - name: Préparer la signature
+        script: xcode-project use-profiles
+      - name: Numéro de build
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
+          NEXT=$((LATEST + 1))
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = $NEXT;/g" ios/App/App.xcodeproj/project.pbxproj
+      - name: Compiler l'app
+        script: xcode-project build-ipa --project "ios/App/App.xcodeproj" --scheme "App"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

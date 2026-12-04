@@ -1,0 +1,8 @@
+:root{color-scheme:dark}
+body{margin:0;background:#140a33;color:#f4f0ff;font:17px/1.6 system-ui,-apple-system,sans-serif}
+main{max-width:720px;margin:0 auto;padding:48px max(5vw,16px)}
+h1{font-size:40px;line-height:1.1;margin:0 0 8px}
+h2{font-size:22px;margin:32px 0 8px}
+a{color:#5ce1b5}
+.muted{opacity:.7;font-size:15px}
+img{border-radius:22px}

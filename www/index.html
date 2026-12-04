@@ -103,11 +103,19 @@ function loadInter(){AM.prepareInterstitial({adId:AD_CONFIG.interstitial,isTesti
 function loadRew(){AM.prepareRewardVideoAd({adId:AD_CONFIG.rewarded,isTesting:AD_CONFIG.testing}).then(()=>{rewReady=true},()=>{rewReady=false;setTimeout(loadRew,30000)})}
 function endInter(){interReady=false;loadInter();const cb=interCb;interCb=null;if(cb)cb()}
 function endRew(){rewReady=false;loadRew();const cb=rewCb;rewCb=null;if(cb)cb(rewGot)}
+// HORS CONNEXION : le jeu ne dépend jamais d'internet. Tout est dans l'app (jeu, police, sons).
+// Sans réseau, les pubs ne se chargent pas et sont simplement sautées ; elles se rechargent quand la connexion revient.
+let consentDone=false,adsStarted=false;
+async function askConsent(){
+  if(consentDone)return;
+  try{const ci=await AM.requestConsentInfo();if(ci.isConsentFormAvailable&&ci.status==='REQUIRED')await AM.showConsentForm();consentDone=true}catch(e){}
+}
+addEventListener('online',()=>{if(!AM||!adsStarted)return;askConsent().then(()=>{if(!interReady)loadInter();if(!rewReady)loadRew()})});
 async function adsInit(){
   if(!AM)return;
   try{
-    // 1. Consentement RGPD (formulaire Google, obligatoire en Europe)
-    try{const ci=await AM.requestConsentInfo();if(ci.isConsentFormAvailable&&ci.status==='REQUIRED')await AM.showConsentForm()}catch(e){}
+    // 1. Consentement RGPD (formulaire Google, obligatoire en Europe) ; sans réseau, redemandé au retour de la connexion
+    await askConsent();
     // 2. Autorisation de suivi Apple (ATT)
     try{const t=await AM.trackingAuthorizationStatus();if(t.status==='notDetermined')await AM.requestTrackingAuthorization()}catch(e){}
     // 3. Démarrage AdMob
@@ -117,7 +125,7 @@ async function adsInit(){
     AM.addListener('onRewardedVideoAdReward',()=>{rewGot=true});
     AM.addListener('onRewardedVideoAdDismissed',endRew);
     AM.addListener('onRewardedVideoAdFailedToShow',endRew);
-    loadInter();loadRew();
+    adsStarted=true;loadInter();loadRew();
   }catch(e){}
 }
 const Ads={
@@ -128,7 +136,7 @@ const Ads={
   },
   rewarded(onReward,onFail){
     if(NATIVE){
-      if(!rewReady)return onFail('Pas de vidéo disponible pour le moment');
+      if(!rewReady)return onFail(navigator.onLine===false?'Pas de connexion internet':'Pas de vidéo disponible pour le moment');
       rewGot=false;rewCb=ok=>ok?onReward():onFail('Vidéo interrompue');AM.showRewardVideoAd().catch(endRew);return;
     }
     showAd('Vidéo récompensée',3,onReward);

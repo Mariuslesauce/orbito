@@ -43,6 +43,13 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
 #bCalm{background:#b9c8ff}
 .ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.3)}
 .link{background:none;color:#fff;opacity:.6;font-size:14px;min-height:36px;text-decoration:underline}
+#help{background:rgba(11,6,32,.94);z-index:4;cursor:pointer}
+#help h2{margin:0;font-size:34px;font-weight:700;letter-spacing:-.02em}
+#help ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px;width:min(340px,100%);text-align:left}
+#help li{display:grid;grid-template-columns:44px 1fr;gap:12px;align-items:center;font-size:18px;line-height:1.3}
+#help li b{display:flex;width:44px;height:44px;border-radius:50%;align-items:center;justify-content:center;font-size:20px;background:#fff;color:#2a1160}
+#help .tip{font-size:15px;opacity:.75;max-width:320px}
+#bHard{background:#ff9e8a}
 #ad{background:#0b0620;z-index:5}
 #ad .lab{font-size:15px;opacity:.6}
 #adCount{font-size:64px;font-weight:700}
@@ -63,7 +70,9 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   <div class="btns">
     <button id="bPlay">Jouer</button>
     <button id="bDaily">Défi du jour<small id="dailyInfo">les mêmes planètes pour tout le monde</small></button>
+    <button id="bHard">Difficile<small>sans le trait de visée</small></button>
     <button id="bCalm">Dérive<small>mode calme : pas de score, pas d'échec, pas de pub</small></button>
+    <button id="bHelp" class="link">Comment jouer ?</button>
     <button id="bSound" class="link">Son : activé</button>
   </div>
   <div class="foot">Besoin de parler à quelqu'un ? En France, le 3114 répond gratuitement, jour et nuit.</div>
@@ -83,6 +92,18 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   </div>
 </div>
 
+<div id="help" class="ov" hidden>
+  <h2>Comment jouer</h2>
+  <ol>
+    <li><b>1</b><span>Ta petite lune tourne autour d'une planète. Son orbite <strong>rétrécit</strong> : ne traîne pas.</span></li>
+    <li><b>2</b><span>Le <strong>trait en pointillés</strong> montre où elle partira. Touche l'écran quand il vise le cercle suivant.</span></li>
+    <li><b>3</b><span>Entre dans le cercle pointillé d'une autre planète : elle t'attrape. <strong>+1 point</strong>.</span></li>
+    <li><b>★</b><span>Arrive en frôlant le bord du cercle pour un <strong>Parfait : +2</strong>. Attention aux astéroïdes.</span></li>
+  </ol>
+  <div class="tip">Astuce : il vaut mieux partir un peu tôt que trop tard.</div>
+  <button id="helpGo">J'ai compris, on joue</button>
+</div>
+
 <div id="ad" class="ov" hidden>
   <div class="lab" id="adLabel">Publicité (simulation)</div>
   <div class="box">Ici s'affichera la vraie pub AdMob dans l'application</div>
@@ -99,7 +120,7 @@ let W=0,H=0,dpr=1,S=1,ox=0,VH=800,stars=[];
 
 // Stockage local (le vrai jeu utilisera les préférences de l'appareil)
 const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-let best=store.get('orbito.best',0),noAds=store.get('orbito.noads',false),soundOn=store.get('orbito.sound',true);
+let best=store.get('orbito.best',0),bestHard=store.get('orbito.besthard',0),seenHelp=store.get('orbito.help',false),noAds=store.get('orbito.noads',false),soundOn=store.get('orbito.sound',true);
 
 // Défi du jour : graine tirée de la date locale, donc les mêmes planètes pour tout le monde, même hors connexion
 const now0=new Date(),YMD=now0.getFullYear()*10000+(now0.getMonth()+1)*100+now0.getDate();
@@ -152,7 +173,7 @@ addEventListener('resize',resize);resize();
 const V=230,MR=7;
 let mode='classic',rng=R,state='menu',planets=[],rocks=[],words=[],parts=[],trail=[],pops=[];
 let cur=0,src=0,top=0,ang=0,dir=1,rad=0,vx=0,vy=0,mx=0,my=0,camY=0,camT=0,score=0,time=0,inv=0,used=false,deaths=0,shake=0,chain=0,fade=1;
-let runs=0,lastAd=0,calmStart=0,calmHop=0,wellShown=false;
+let hintT=0,runs=0,lastAd=0,calmStart=0,calmHop=0,wellShown=false;
 
 const diffOf=n=>mode==='calm'?0:Math.min(n/35,1);
 function addPlanet(){
@@ -199,10 +220,11 @@ function capture(i,dx,dy,d){
     if(mode!=='calm'){const g=perfect?2:1;score+=g;pops.push({x:q.x,y:q.y-q.orb-10,t:0,s:perfect?'+2 Parfait !':'+1',c:perfect?'#ffd166':'#fff'});hud()}
     else{calmHop++}
   }
-  state='orbit';chime(chain+(perfect?2:0),mode==='calm'?.045:.06);buzz(15);burst(mx,my,q.c,14,90);
+  hintT=0;state='orbit';chime(chain+(perfect?2:0),mode==='calm'?.045:.06);buzz(15);burst(mx,my,q.c,14,90);
 }
 function overText(){
   if(mode==='daily')return dailyBest>score?'Meilleur du jour : '+dailyBest:'Ton meilleur score du jour !';
+  if(mode==='hard')return 'Meilleur en difficile : '+bestHard;
   if(score>=best)return 'Meilleur : '+best;
   const gap=best-score;return gap<=3?'Plus que '+gap+' pour battre ton record !':'Meilleur : '+best;
 }
@@ -213,12 +235,13 @@ function die(){
   state='dead';deaths++;runs++;chain=0;buzz(140);beep(150,.45,'sawtooth',.05);shake=10;burst(mx,my,'#fff',30,160);
   let rec=false;
   if(mode==='daily'){if(score>dailyBest){dailyBest=score;store.set(dailyKey,dailyBest);rec=true}if(score>best){best=score;store.set('orbito.best',best)}}
+  else if(mode==='hard'){rec=score>bestHard;if(rec){bestHard=score;store.set('orbito.besthard',bestHard)}}
   else{rec=score>best;if(rec){best=score;store.set('orbito.best',best)}}
   hud();
   setTimeout(()=>{
-    $('overTitle').textContent=mode==='daily'?'Défi du '+DAY_LABEL:'Score';
+    $('overTitle').textContent=mode==='daily'?'Défi du '+DAY_LABEL:mode==='hard'?'Score (difficile)':'Score';
     $('final').textContent=score;$('rec').hidden=!rec||score===0;$('rec').textContent=mode==='daily'?'Record du jour !':'Nouveau record !';
-    $('overBest').textContent=score===0?'Pas grave, la lune repart tout de suite.':overText();$('cont').hidden=used||mode==='daily';
+    $('overBest').textContent=score===0?(mode==='hard'?'Sans trait de visée, c\'est dur ! Recommence.':'Indice : touche quand le pointillé traverse le cercle suivant.'):overText();$('cont').hidden=used||mode==='daily';
     $('noads').hidden=noAds;$('copy').textContent='Copier mon score';$('over').hidden=false;
   },750);
 }
@@ -233,7 +256,7 @@ function update(dt){
     const p=planets[cur];ang+=dir*(V/rad)*dt;
     if(state==='orbit'){
       if(mode==='calm')rad=Math.max(p.r+MR+10,rad-(p.orb-p.r)/9*dt);
-      else{rad-=(p.orb-p.r-MR)/lifeOf(cur)*dt;if(rad<=p.r+MR){placeMoon();die()}}
+      else{rad-=(p.orb-p.r-MR)/lifeOf(cur)*dt;if(runs<3&&!hintT&&rad<p.r+MR+(p.orb-p.r-MR)*.35){hintT=1;say("Vite, ton orbite rétrécit : touche !",2200)}if(rad<=p.r+MR){placeMoon();die()}}
     }
     placeMoon();
   }else if(state==='fly'){
@@ -302,7 +325,7 @@ function draw(){
   }
   if(state==='orbit'||state==='menu'){
     const p=planets[cur];ctx.strokeStyle='rgba(255,255,255,.16)';ctx.lineWidth=1.5;circle(p.x,p.y,rad);ctx.stroke();
-    if(top<3||mode==='calm'){ctx.setLineDash([3,6]);ctx.strokeStyle='rgba(255,255,255,'+(mode==='calm'?.2:.35)+')';ctx.beginPath();ctx.moveTo(mx,my);ctx.lineTo(mx-Math.sin(ang)*dir*130,my+Math.cos(ang)*dir*130);ctx.stroke();ctx.setLineDash([])}
+    if(mode!=='hard'){ctx.setLineDash([3,6]);ctx.strokeStyle='rgba(255,255,255,'+(mode==='calm'?.25:.45)+')';ctx.beginPath();ctx.moveTo(mx,my);ctx.lineTo(mx-Math.sin(ang)*dir*130,my+Math.cos(ang)*dir*130);ctx.stroke();ctx.setLineDash([])}
   }
   if(state!=='dead'){
     const fa=state==='return'?Math.max(0,fade):fade;
@@ -325,7 +348,11 @@ function start(m){
   if(m)mode=m;
   $('menu').hidden=true;$('over').hidden=true;reset();state='orbit';hud();
   if(mode==='calm'){calmStart=Date.now();wellShown=false;calmHop=0;padStart();setTimeout(()=>{if(mode==='calm'&&state!=='menu')say('Pas de score, pas de chute. Juste toi et les étoiles.',4500)},800)}
-  else padStop();
+  else{padStop();
+    if(mode==='hard')setTimeout(()=>{if(state==='orbit'&&top===0)say('Mode difficile : à toi de viser, sans le trait.',3500)},500);
+    else if(runs<3)setTimeout(()=>{if(state==='orbit'&&top===0)say('Touche quand le pointillé vise le cercle suivant.',4000)},600);
+  }
+  hintT=0;
 }
 function toMenu(){
   padStop();$('over').hidden=true;mode='classic';state='menu';reset();state='menu';hud();
@@ -333,8 +360,12 @@ function toMenu(){
   $('dailyInfo').textContent=dailyBest?'Ton meilleur du jour : '+dailyBest:'les mêmes planètes pour tout le monde';
   $('menu').hidden=false;$('msg').classList.remove('on');
 }
-$('bPlay').onclick=()=>{beep(500,.05);start('classic')};
-$('bDaily').onclick=()=>{beep(500,.05);start('daily')};
+function help(m){$('help').hidden=false;$('help').dataset.m=m||''}
+$('helpGo').onclick=e=>{e.stopPropagation();$('help').hidden=true;seenHelp=true;store.set('orbito.help',true);if($('help').dataset.m)start($('help').dataset.m)};
+$('bHelp').onclick=()=>help('');
+$('bPlay').onclick=()=>{beep(500,.05);seenHelp?start('classic'):help('classic')};
+$('bHard').onclick=()=>{beep(500,.05);start('hard')};
+$('bDaily').onclick=()=>{beep(500,.05);seenHelp?start('daily'):help('daily')};
 $('bCalm').onclick=()=>{chime(2,.04);start('calm')};
 $('bSound').onclick=()=>{soundOn=!soundOn;store.set('orbito.sound',soundOn);$('bSound').textContent='Son : '+(soundOn?'activé':'coupé');if(!soundOn)padStop()};
 $('bSound').textContent='Son : '+(soundOn?'activé':'coupé');
@@ -342,7 +373,7 @@ $('menuBtn').addEventListener('pointerdown',e=>e.stopPropagation());
 $('menuBtn').onclick=()=>{if(mode!=='calm'&&score>best){best=score;store.set('orbito.best',best)}toMenu()};
 $('toMenu').onclick=toMenu;
 addEventListener('pointerdown',e=>{if(e.target===cv||e.target===document.body||e.target.id==='hud'||e.target.id==='msg')tap()});
-addEventListener('keydown',e=>{if(e.code!=='Space'&&e.code!=='ArrowUp')return;e.preventDefault();if(state==='menu'&&!$('menu').hidden)start('classic');else tap()});
+addEventListener('keydown',e=>{if(e.code!=='Space'&&e.code!=='ArrowUp')return;e.preventDefault();if(!$('help').hidden){$('helpGo').click();return}if(state==='menu'&&!$('menu').hidden)start('classic');else tap()});
 // Pubs : jamais pendant les 3 premières parties, au plus une toutes les 90 secondes, jamais en mode calme
 $('again').onclick=()=>{$('over').hidden=true;const go=()=>start();const t=Date.now();if(runs>=3&&t-lastAd>90000){lastAd=t;Ads.interstitial(go)}else go()};
 $('cont').onclick=()=>{used=true;$('over').hidden=true;Ads.rewarded(()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()})};

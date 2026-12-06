@@ -18,9 +18,10 @@ html,body{height:100%;margin:0}
 body{background:#140a33;color:#fff;font-family:Fredoka,system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #hud{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 18px);text-align:center;pointer-events:none;font-weight:700;font-size:56px;line-height:1;text-shadow:0 3px 0 rgba(0,0,0,.3)}
-#rk{display:flex;justify-content:center;gap:6px;margin-top:8px}
-#rk svg{width:18px;height:26px;opacity:.25;transition:opacity .3s,transform .3s}
-#rk svg.on{opacity:1;transform:scale(1.15)}
+#rk{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px}
+#rk svg{width:16px;height:24px}
+#rkBar{width:90px;height:8px;border-radius:9px;background:rgba(255,255,255,.18);overflow:hidden}
+#rkFill{height:100%;width:0;background:linear-gradient(90deg,#6cc4ff,#ffd166);border-radius:9px;transition:width .3s}
 #hud small{display:block;font-size:15px;font-weight:600;opacity:.7;margin-top:6px}
 #menuBtn{position:fixed;left:max(12px,env(safe-area-inset-left,0px));top:calc(env(safe-area-inset-top,0px) + 14px);min-height:40px;font-size:15px;padding:6px 14px;background:rgba(255,255,255,.12);color:#fff;border-radius:999px}
 #msg{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 12vh);transform:translateX(-50%);width:min(340px,calc(100% - 32px));text-align:center;font-size:21px;font-weight:500;line-height:1.3;pointer-events:none;opacity:0;transition:opacity 1.2s ease;text-shadow:0 2px 10px rgba(0,0,0,.5)}
@@ -60,7 +61,7 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
 <body>
 
 <canvas id="c"></canvas>
-<div id="hud" hidden><span id="sc">0</span><small id="hudSub"></small><div id="rk"></div></div>
+<div id="hud" hidden><span id="sc">0</span><small id="hudSub"></small><div id="rk"><div id="rkBar"><div id="rkFill"></div></div><svg viewBox="0 0 18 26"></svg></div></div>
 <button id="menuBtn" hidden>Menu</button>
 <div id="msg"></div>
 
@@ -102,7 +103,7 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
     <li><b>2</b><span>Le <strong>trait en pointillés</strong> montre où elle partira. Touche l'écran quand il vise le cercle suivant.</span></li>
     <li><b>3</b><span>Entre dans le cercle pointillé d'une autre planète : elle t'attrape. <strong>+1 point</strong>.</span></li>
     <li><b>★</b><span>Frôle le bord du cercle pour un <strong>Parfait : +2</strong>. Passe dans les <strong>boosters</strong> pour accélérer et gagner +1.</span></li>
-    <li><b>4</b><span>Les bords de l'écran font <strong>rebondir</strong> la lune. Gagne des <strong>fusées</strong> à 10, 25 et 50 points, ou en les attrapant en vol.</span></li>
+    <li><b>4</b><span>Les bords de l'écran font <strong>rebondir</strong> la lune. Remplis la jauge (8 points) ou attrape une fusée en vol : ta lune <strong>décolle toute seule</strong> sur 3 planètes.</span></li>
   </ol>
   <div class="tip">Astuce : il vaut mieux partir un peu tôt que trop tard.</div>
   <button id="helpGo">J'ai compris, on joue</button>
@@ -230,7 +231,7 @@ addEventListener('resize',resize);resize();
 const V=230,MR=7;
 let rings=[],shoots=[],flash=0,flashC='#fff',neb=[],mode='classic',rng=R,state='menu',planets=[],rocks=[],words=[],parts=[],trail=[],pops=[];
 let cur=0,src=0,top=0,ang=0,dir=1,rad=0,vx=0,vy=0,mx=0,my=0,camY=0,camT=0,score=0,time=0,inv=0,used=false,deaths=0,shake=0,chain=0,fade=1;
-const RK_AT=[10,25,50];let boosts=[],pick=[],runRk=0,flyT=0,rockets=store.get('orbito.rockets',0),hintT=0,runs=0,lastAd=0,calmStart=0,calmHop=0,wellShown=false;
+const RK_EVERY=8;let gauge=0,rkLeft=0,rkT=0,boosts=[],pick=[],runRk=0,flyT=0,rockets=store.get('orbito.rockets',0),hintT=0,runs=0,lastAd=0,calmStart=0,calmHop=0,wellShown=false;
 
 const diffOf=n=>mode==='calm'?0:Math.min(Math.max(0,n-2)/40,1);
 function addPlanet(){
@@ -253,7 +254,7 @@ function placeMoon(){const p=planets[cur];mx=p.x+rad*Math.cos(ang);my=p.y+rad*Ma
 function reset(){
   rng=mode==='daily'?mulberry(YMD):R;
   planets=[{bx:200,x:200,y:0,r:30,orb:mode==='calm'?76:64,amp:0,ph:0,sp:0,c:COLORS[0],band:true,cr:[.3,.6,.8]}];
-  rocks=[];words=[];parts=[];trail=[];pops=[];boosts=[];pick=[];runRk=0;
+  rocks=[];words=[];parts=[];trail=[];pops=[];boosts=[];pick=[];runRk=0;gauge=0;rkLeft=0;
   for(let i=0;i<6;i++)addPlanet();
   cur=src=top=0;ang=Math.PI;dir=1;rad=planets[0].orb;score=0;used=false;inv=0;chain=0;fade=1;
   camY=camT=-VH*.68;placeMoon();hud();
@@ -262,14 +263,19 @@ function hud(){
   const playing=state!=='menu';
   $('hud').hidden=!playing||mode==='calm';$('menuBtn').hidden=!playing||state==='dead';
   $('sc').textContent=score;$('hudSub').textContent=mode==='daily'?'Défi du '+DAY_LABEL:'';
-  $('rk').innerHTML=RK_AT.map((v,i)=>'<svg viewBox="0 0 18 26" class="'+(i<runRk?'on':'')+'">'+RKSVG+'</svg>').join('');
+  $('rk').querySelector('svg').innerHTML=RKSVG;$('rkFill').style.width=(gauge/RK_EVERY*100)+'%';$('rk').hidden=mode==='calm';
 }
 const RKSVG='<path d="M9 1C13 5 14 10 13 17H5C4 10 5 5 9 1Z" fill="#fff"/><circle cx="9" cy="9" r="2.4" fill="#6cc4ff"/><path d="M5 13L1 19L5 18ZM13 13L17 19L13 18Z" fill="#ff6b6b"/><path d="M6 18H12L9 25Z" fill="#ffd166"/>';
 function addPts(g){
   score+=g;
-  while(runRk<RK_AT.length&&score>=RK_AT[runRk]){runRk++;rockets++;store.set('orbito.rockets',rockets);flash=.4;flashC='#6cc4ff';
-    say(['Bravo ! 1re fusée gagnée','Super ! 2e fusée gagnée','Incroyable ! 3e fusée gagnée'][runRk-1],2200);chime(7,.07)}
+  if(state!=='rocket'){gauge+=g;if(gauge>=RK_EVERY){gauge=0;launchRocket()}}
   hud();
+}
+function launchRocket(){
+  // Fusée : la lune devient une fusée et file toute seule sur les 3 planètes suivantes
+  runRk++;rkLeft=3;rkT=0;state='rocket';inv=99;flash=.45;flashC='#ffd166';shake=6;
+  say(runRk>1?'Fusée x'+runRk+' ! Décollage !':'Fusée ! Décollage automatique !',2000);
+  rings.push({x:mx,y:my,r:6,t:0,c:'#ffd166'});burst(mx,my,'#ffd166',30,180);chime(7,.08);beep(180,.6,'sawtooth',.04);buzz(40);
 }
 function drawRocket(x,y,sc,a){ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.scale(sc,sc);
   ctx.fillStyle='#ffd166';ctx.beginPath();ctx.moveTo(-3,8);ctx.lineTo(3,8);ctx.lineTo(0,14+Math.sin(time*30)*2);ctx.fill();
@@ -318,8 +324,8 @@ function die(){
     $('overTitle').textContent=mode==='daily'?'Défi du '+DAY_LABEL:mode==='hard'?'Score (difficile)':'Score';
     $('final').textContent=score;$('rec').hidden=!rec||score===0;$('rec').textContent=mode==='daily'?'Record du jour !':'Nouveau record !';
     $('overBest').textContent=score===0?(mode==='hard'?'Sans trait de visée, c\'est dur ! Recommence.':'Indice : touche quand le pointillé traverse le cercle suivant.'):overText();$('cont').hidden=used||mode==='daily';
-    $('overRk').hidden=!runRk;$('overRk').textContent=runRk?(runRk+(runRk>1?' fusées gagnées':' fusée gagnée')+' cette partie'):'';
-    $('cont').innerHTML=rockets>=3?'Continuer<small>utiliser 3 fusées (tu en as '+rockets+')</small>':'Continuer<small>regarder une pub</small>';
+    $('overRk').hidden=!runRk;$('overRk').textContent=runRk?(runRk+(runRk>1?' décollages en fusée':' décollage en fusée')+' cette partie'):'';
+    $('cont').innerHTML='Continuer<small>regarder une pub</small>';
     $('noads').hidden=noAds||NATIVE;$('copy').textContent='Partager mon score';$('cont').innerHTML='Continuer<small>regarder une pub</small>';$('over').hidden=false;
   },750);
 }
@@ -346,16 +352,23 @@ function update(dt){
       if(mx<MR){mx=MR;vx=Math.abs(vx);rings.push({x:mx,y:my,r:4,t:.2,c:'#6cc4ff'});beep(300,.06,'triangle',.04)}
       if(mx>400-MR){mx=400-MR;vx=-Math.abs(vx);rings.push({x:mx,y:my,r:4,t:.2,c:'#6cc4ff'});beep(300,.06,'triangle',.04)}
       for(const b of boosts)if(!b.got&&Math.hypot(mx-b.x,my-b.y)<24){b.got=true;vx*=1.45;vy*=1.45;flyT=Math.max(0,flyT-.4);rings.push({x:b.x,y:b.y,r:10,t:0,c:'#5ce1b5'});burst(b.x,b.y,'#5ce1b5',20,140);pops.push({x:b.x,y:b.y-20,t:0,s:'Boost +1',c:'#5ce1b5'});chime(6,.06);buzz(12);if(mode!=='calm')addPts(1)}
-      for(const k of pick)if(!k.got&&Math.hypot(mx-k.x,my-k.y)<24){k.got=true;rockets++;store.set('orbito.rockets',rockets);burst(k.x,k.y,'#6cc4ff',22,120);pops.push({x:k.x,y:k.y-20,t:0,s:'+1 fusée',c:'#6cc4ff'});chime(7,.06);buzz(12)}
+      for(const k of pick)if(!k.got&&Math.hypot(mx-k.x,my-k.y)<24){k.got=true;burst(k.x,k.y,'#6cc4ff',22,120);if(mode!=='calm'){gauge=0;launchRocket();hud()}break}
       if(my>camY+VH+30||flyT>2.6)die();
     }
+  }else if(state==='rocket'){
+    rkT+=dt;const tg=planets[top+1],dx=tg.x-mx,dy=tg.y-my,L=Math.hypot(dx,dy)||1,sp=520+Math.min(rkT,1)*260;
+    vx+=(dx/L*sp-vx)*Math.min(1,dt*6);vy+=(dy/L*sp-vy)*Math.min(1,dt*6);mx+=vx*dt;my+=vy*dt;
+    if(R()<.9)parts.push({x:mx-vx*.03,y:my-vy*.03,vx:-vx*.25+(R()-.5)*80,vy:-vy*.25+(R()-.5)*80,l:.5,c:R()<.5?'#ffd166':'#ff6b6b'});
+    if(L<tg.r+18){top++;cur=src=top;chain++;rings.push({x:tg.x,y:tg.y,r:tg.r,t:0,c:'#ffd166'});burst(tg.x,tg.y,tg.c,16,120);
+      pops.push({x:tg.x,y:tg.y-tg.orb-10,t:0,s:'+1',c:'#ffd166'});chime(chain,.06);addPts(1);rkLeft--;
+      if(rkLeft<=0){const q=planets[cur];rad=q.orb;ang=Math.atan2(my-q.y,mx-q.x);dir=1;placeMoon();state='orbit';inv=1.2;trail=[];rings.push({x:q.x,y:q.y,r:q.orb,t:.2,c:'#fff'})}}
   }else if(state==='return'){
     fade-=dt*1.4;
     if(fade<=0){const p=planets[cur];rad=p.orb;ang=-Math.PI/2;state='orbit';fade=0;placeMoon();trail=[];}
   }
   if(state==='orbit'&&fade<1)fade=Math.min(1,fade+dt*1.5);
   if((state==='orbit'||state==='fly')&&inv<=0&&mode!=='calm')for(const r of rocks)if(Math.hypot(mx-r.x,my-r.y)<r.r+MR-4){die();break}
-  if(state==='fly')camT=Math.min(camT,my-VH*.6);else if(state!=='dead')camT=planets[cur].y-VH*.7;
+  if(state==='fly'||state==='rocket')camT=Math.min(camT,my-VH*.6);else if(state!=='dead')camT=planets[cur].y-VH*.7;
   if(state!=='dead'&&state!=='return'){trail.push({x:mx,y:my});if(trail.length>18)trail.shift()}
   camY+=(camT-camY)*Math.min(1,dt*4);
   while(planets[planets.length-1].y>camY-300)addPlanet();
@@ -429,13 +442,14 @@ function draw(){
   if(state!=='dead'){
     const fa=state==='return'?Math.max(0,fade):fade;
     for(let j=1;j<trail.length;j++){ctx.strokeStyle=planets[cur].c;ctx.globalAlpha=j/trail.length*.7*fa;ctx.lineWidth=j/trail.length*MR*1.4;ctx.beginPath();ctx.moveTo(trail[j-1].x,trail[j-1].y);ctx.lineTo(trail[j].x,trail[j].y);ctx.stroke()}
-    ctx.globalAlpha=(inv>0&&Math.floor(time*10)%2?.35:1)*fa;
+    if(state==='rocket'){drawRocket(mx,my,1.6,Math.atan2(vy,vx)+Math.PI/2);ctx.globalAlpha=.35;ctx.fillStyle='#ffd166';circle(mx,my,22+Math.sin(time*20)*3);ctx.fill();ctx.globalAlpha=1}else{
+    ctx.globalAlpha=(inv>0&&inv<5&&Math.floor(time*10)%2?.35:1)*fa;
     ctx.fillStyle='rgba(255,255,255,.13)';circle(mx,my,MR*2.1);ctx.fill();
     ctx.fillStyle='#fff';circle(mx,my,MR);ctx.fill();
     let fx,fy;if(state==='fly'||state==='return'){const l=Math.hypot(vx,vy)||1;fx=vx/l;fy=vy/l}else{fx=-Math.sin(ang)*dir;fy=Math.cos(ang)*dir}
     ctx.fillStyle='#2c1263';
     for(const sgn of[-1,1]){circle(mx+fx*2.6-fy*2.6*sgn,my+fy*2.6+fx*2.6*sgn,1.4);ctx.fill()}
-    ctx.globalAlpha=1;
+    ctx.globalAlpha=1;}
   }
   for(const g of rings){if(g.t<0)continue;const k=g.t/.8;ctx.globalAlpha=1-k;ctx.strokeStyle=g.c;ctx.lineWidth=4*(1-k)+1;circle(g.x,g.y,g.r+k*90);ctx.stroke()}
   ctx.globalAlpha=1;
@@ -460,7 +474,6 @@ function start(m){
 function toMenu(){
   padStop();$('over').hidden=true;mode='classic';state='menu';reset();state='menu';hud();
   $('menuBest').textContent=best?'Meilleur : '+best:'';
-  $('menuRk').textContent=rockets?'Tes fusées : '+rockets:'';
   $('dailyInfo').textContent=dailyBest?'Ton meilleur du jour : '+dailyBest:'les mêmes planètes pour tout le monde';
   $('menu').hidden=false;$('msg').classList.remove('on');
 }
@@ -480,7 +493,7 @@ addEventListener('pointerdown',e=>{if(e.target===cv||e.target===document.body||e
 addEventListener('keydown',e=>{if(e.code!=='Space'&&e.code!=='ArrowUp')return;e.preventDefault();if(!$('help').hidden){$('helpGo').click();return}if(state==='menu'&&!$('menu').hidden)start('classic');else tap()});
 // Pubs : jamais pendant les 3 premières parties, au plus une toutes les 90 secondes, jamais en mode calme
 $('again').onclick=()=>{$('over').hidden=true;const go=()=>start();const t=Date.now();if(runs>=3&&t-lastAd>90000){lastAd=t;Ads.interstitial(go)}else go()};
-$('cont').onclick=()=>{used=true;$('over').hidden=true;const back=()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()};if(rockets>=3){rockets-=3;store.set('orbito.rockets',rockets);back();return}Ads.rewarded(()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()},msg=>{used=false;$('cont').innerHTML='Continuer<small>'+msg+'</small>';$('over').hidden=false})};
+$('cont').onclick=()=>{used=true;$('over').hidden=true;const back=()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()};Ads.rewarded(()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()},msg=>{used=false;$('cont').innerHTML='Continuer<small>'+msg+'</small>';$('over').hidden=false})};
 $('copy').onclick=()=>{if(NATIVE&&PL.Share){PL.Share.share({text:shareText()}).catch(()=>{});return}const t=shareText();try{navigator.clipboard.writeText(t).then(()=>{$('copy').textContent='Copié !'},()=>{$('copy').textContent=t})}catch(e){$('copy').textContent=t}};
 $('noads').onclick=()=>{noAds=true;store.set('orbito.noads',true);$('noads').hidden=true};
 

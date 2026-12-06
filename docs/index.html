@@ -20,6 +20,9 @@ html,body{height:100%;margin:0}
 body{background:#140a33;color:#fff;font-family:Fredoka,system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #hud{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 18px);text-align:center;pointer-events:none;font-weight:700;font-size:56px;line-height:1;text-shadow:0 3px 0 rgba(0,0,0,.3)}
+#rk{display:flex;justify-content:center;gap:6px;margin-top:8px}
+#rk svg{width:18px;height:26px;opacity:.25;transition:opacity .3s,transform .3s}
+#rk svg.on{opacity:1;transform:scale(1.15)}
 #hud small{display:block;font-size:15px;font-weight:600;opacity:.7;margin-top:6px}
 #menuBtn{position:fixed;left:max(12px,env(safe-area-inset-left,0px));top:calc(env(safe-area-inset-top,0px) + 14px);min-height:40px;font-size:15px;padding:6px 14px;background:rgba(255,255,255,.12);color:#fff;border-radius:999px}
 #msg{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 12vh);transform:translateX(-50%);width:min(340px,calc(100% - 32px));text-align:center;font-size:21px;font-weight:500;line-height:1.3;pointer-events:none;opacity:0;transition:opacity 1.2s ease;text-shadow:0 2px 10px rgba(0,0,0,.5)}
@@ -59,7 +62,7 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
 <body>
 
 <canvas id="c"></canvas>
-<div id="hud" hidden>0</div>
+<div id="hud" hidden><span id="sc">0</span><small id="hudSub"></small><div id="rk"></div></div>
 <button id="menuBtn" hidden>Menu</button>
 <div id="msg"></div>
 
@@ -67,6 +70,7 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   <h1>Orbito</h1>
   <p class="sub">Touchez pour lâcher la lune. Attrapez l'orbite suivante avant que la vôtre ne s'écrase.</p>
   <div class="best" id="menuBest"></div>
+  <div class="best" id="menuRk"></div>
   <div class="btns">
     <button id="bPlay">Jouer</button>
     <button id="bDaily">Défi du jour<small id="dailyInfo">les mêmes planètes pour tout le monde</small></button>
@@ -84,6 +88,7 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
     <div class="big" id="final">0</div>
     <div class="rec" id="rec" hidden>Nouveau record !</div>
     <div class="best" id="overBest"></div>
+    <div class="rec" id="overRk" hidden></div>
     <button id="cont">Continuer<small>regarder une pub</small></button>
     <button id="again">Rejouer</button>
     <button id="copy" class="ghost">Copier mon score</button>
@@ -98,7 +103,8 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
     <li><b>1</b><span>Ta petite lune tourne autour d'une planète. Son orbite <strong>rétrécit</strong> : ne traîne pas.</span></li>
     <li><b>2</b><span>Le <strong>trait en pointillés</strong> montre où elle partira. Touche l'écran quand il vise le cercle suivant.</span></li>
     <li><b>3</b><span>Entre dans le cercle pointillé d'une autre planète : elle t'attrape. <strong>+1 point</strong>.</span></li>
-    <li><b>★</b><span>Arrive en frôlant le bord du cercle pour un <strong>Parfait : +2</strong>. Attention aux astéroïdes.</span></li>
+    <li><b>★</b><span>Frôle le bord du cercle pour un <strong>Parfait : +2</strong>. Passe dans les <strong>boosters</strong> pour accélérer et gagner +1.</span></li>
+    <li><b>4</b><span>Les bords de l'écran font <strong>rebondir</strong> la lune. Gagne des <strong>fusées</strong> à 10, 25 et 50 points, ou en les attrapant en vol.</span></li>
   </ol>
   <div class="tip">Astuce : il vaut mieux partir un peu tôt que trop tard.</div>
   <button id="helpGo">J'ai compris, on joue</button>
@@ -173,27 +179,30 @@ addEventListener('resize',resize);resize();
 const V=230,MR=7;
 let rings=[],shoots=[],flash=0,flashC='#fff',neb=[],mode='classic',rng=R,state='menu',planets=[],rocks=[],words=[],parts=[],trail=[],pops=[];
 let cur=0,src=0,top=0,ang=0,dir=1,rad=0,vx=0,vy=0,mx=0,my=0,camY=0,camT=0,score=0,time=0,inv=0,used=false,deaths=0,shake=0,chain=0,fade=1;
-let hintT=0,runs=0,lastAd=0,calmStart=0,calmHop=0,wellShown=false;
+const RK_AT=[10,25,50];let boosts=[],pick=[],runRk=0,flyT=0,rockets=store.get('orbito.rockets',0),hintT=0,runs=0,lastAd=0,calmStart=0,calmHop=0,wellShown=false;
 
-const diffOf=n=>mode==='calm'?0:Math.min(Math.max(0,n-3)/60,1);
+const diffOf=n=>mode==='calm'?0:Math.min(Math.max(0,n-2)/40,1);
 function addPlanet(){
   const n=planets.length,p=planets[n-1],d=diffOf(n),calm=mode==='calm';
-  const r=15+rng()*15-d*4,orb=r+30+rng()*12-d*8+(calm?12:Math.max(0,14-n)),gap=175+d*105+rng()*45;
-  let amp=0;const a0=rng();if(!calm&&n>=16&&a0<.2+.35*d)amp=25+rng()*35*(.5+d);
+  const r=15+rng()*15-d*4,orb=r+30+rng()*12-d*8+(calm?12:Math.max(0,10-n)),gap=185+d*100+rng()*45;
+  let amp=0;const a0=rng();if(!calm&&n>=11&&a0<.25+.35*d)amp=25+rng()*35*(.5+d);
   const lim=orb+12+amp;
-  let bx=p.bx+(rng()-.5)*(150+d*150);bx=Math.max(lim,Math.min(400-lim,bx));
+  let bx=p.bx+(rng()-.5)*(180+d*140);bx=Math.max(lim,Math.min(400-lim,bx));
   const q={bx,x:bx,y:p.y-gap,r,orb,amp,ph:rng()*6.28,sp:.8+rng()*.8*(.5+d),c:COLORS[n%COLORS.length],band:rng()<.45,cr:[rng(),rng(),rng()]};
   planets.push(q);
   const k=rng();
-  if(!calm&&n>=8&&k<.2+.45*d)rocks.push({x:rng()*400,y:(p.y+q.y)/2+(rng()-.5)*20,r:8+rng()*7,vx:(rng()<.5?-1:1)*(35+70*d),a:0,va:(rng()-.5)*3,pts:[...Array(7)].map(()=>.75+rng()*.35)});
+  if(!calm&&n>=5&&k<.25+.45*d)rocks.push({x:rng()*400,y:(p.y+q.y)/2+(rng()-.5)*20,r:8+rng()*7,vx:(rng()<.5?-1:1)*(35+70*d),a:0,va:(rng()-.5)*3,pts:[...Array(7)].map(()=>.75+rng()*.35)});
+  const kb=rng(),kp=rng();
+  if(!calm&&n>=2&&kb<.4)boosts.push({x:Math.max(30,Math.min(370,(p.bx+q.bx)/2+(rng()-.5)*50)),y:(p.y+q.y)/2+(rng()-.5)*30,got:false});
+  else if(!calm&&n>=3&&kp<.14)pick.push({x:Math.max(30,Math.min(370,(p.bx+q.bx)/2+(rng()-.5)*90)),y:(p.y+q.y)/2,got:false});
   if(calm&&n>=2&&k<.45)words.push({x:Math.max(30,Math.min(370,(p.bx+q.bx)/2+(rng()-.5)*60)),y:(p.y+q.y)/2,got:false,ph:rng()*6});
 }
-function lifeOf(i){return i===0?8:5.2-2.2*diffOf(i)}
+function lifeOf(i){return i===0?7:4.4-1.8*diffOf(i)}
 function placeMoon(){const p=planets[cur];mx=p.x+rad*Math.cos(ang);my=p.y+rad*Math.sin(ang)}
 function reset(){
   rng=mode==='daily'?mulberry(YMD):R;
   planets=[{bx:200,x:200,y:0,r:30,orb:mode==='calm'?76:64,amp:0,ph:0,sp:0,c:COLORS[0],band:true,cr:[.3,.6,.8]}];
-  rocks=[];words=[];parts=[];trail=[];pops=[];
+  rocks=[];words=[];parts=[];trail=[];pops=[];boosts=[];pick=[];runRk=0;
   for(let i=0;i<6;i++)addPlanet();
   cur=src=top=0;ang=Math.PI;dir=1;rad=planets[0].orb;score=0;used=false;inv=0;chain=0;fade=1;
   camY=camT=-VH*.68;placeMoon();hud();
@@ -201,23 +210,36 @@ function reset(){
 function hud(){
   const playing=state!=='menu';
   $('hud').hidden=!playing||mode==='calm';$('menuBtn').hidden=!playing||state==='dead';
-  $('hud').innerHTML=score+(mode==='daily'?'<small>Défi du '+DAY_LABEL+'</small>':'');
+  $('sc').textContent=score;$('hudSub').textContent=mode==='daily'?'Défi du '+DAY_LABEL:'';
+  $('rk').innerHTML=RK_AT.map((v,i)=>'<svg viewBox="0 0 18 26" class="'+(i<runRk?'on':'')+'">'+RKSVG+'</svg>').join('');
 }
+const RKSVG='<path d="M9 1C13 5 14 10 13 17H5C4 10 5 5 9 1Z" fill="#fff"/><circle cx="9" cy="9" r="2.4" fill="#6cc4ff"/><path d="M5 13L1 19L5 18ZM13 13L17 19L13 18Z" fill="#ff6b6b"/><path d="M6 18H12L9 25Z" fill="#ffd166"/>';
+function addPts(g){
+  score+=g;
+  while(runRk<RK_AT.length&&score>=RK_AT[runRk]){runRk++;rockets++;store.set('orbito.rockets',rockets);flash=.4;flashC='#6cc4ff';
+    say(['Bravo ! 1re fusée gagnée','Super ! 2e fusée gagnée','Incroyable ! 3e fusée gagnée'][runRk-1],2200);chime(7,.07)}
+  hud();
+}
+function drawRocket(x,y,sc,a){ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.scale(sc,sc);
+  ctx.fillStyle='#ffd166';ctx.beginPath();ctx.moveTo(-3,8);ctx.lineTo(3,8);ctx.lineTo(0,14+Math.sin(time*30)*2);ctx.fill();
+  ctx.fillStyle='#ff6b6b';ctx.beginPath();ctx.moveTo(-4,3);ctx.lineTo(-8,10);ctx.lineTo(-4,9);ctx.moveTo(4,3);ctx.lineTo(8,10);ctx.lineTo(4,9);ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.moveTo(0,-12);ctx.quadraticCurveTo(6,-4,4,8);ctx.lineTo(-4,8);ctx.quadraticCurveTo(-6,-4,0,-12);ctx.fill();
+  ctx.fillStyle='#6cc4ff';circle(0,-3,2.4);ctx.fill();ctx.restore()}
 function burst(x,y,c,n,sp){for(let i=0;i<n;i++){const a=R()*6.28,v=sp*(.3+R());parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:.6+R()*.4,c})}}
 
 function tap(){
   if(state!=='orbit')return;
   const k=dir*V*1.25;vx=-Math.sin(ang)*k;vy=Math.cos(ang)*k;
-  src=cur;state='fly';beep(420,.09,'triangle',mode==='calm'?.03:.07);buzz(8);
+  src=cur;state='fly';flyT=0;beep(420,.09,'triangle',mode==='calm'?.03:.07);buzz(8);
 }
 function capture(i,dx,dy,d){
   const q=planets[i];
   cur=src=i;rad=Math.max(d,q.r+MR+6);ang=Math.atan2(dy,dx);
   dir=(dx*vy-dy*vx)>=0?1:-1;
-  const perfect=Math.abs(dx*vx+dy*vy)/(d*V*1.25)<.4;
+  const perfect=Math.abs(dx*vx+dy*vy)/(d*(Math.hypot(vx,vy)||1))<.4;
   if(i>top){
     top=i;chain++;
-    if(mode!=='calm'){const g=perfect?2:1;score+=g;pops.push({x:q.x,y:q.y-q.orb-10,t:0,s:perfect?'+2 Parfait !':'+1',c:perfect?'#ffd166':'#fff'});hud()}
+    if(mode!=='calm'){pops.push({x:q.x,y:q.y-q.orb-10,t:0,s:perfect?'+2 Parfait !':'+1',c:perfect?'#ffd166':'#fff'});addPts(perfect?2:1)}
     else{calmHop++}
   }
   rings.push({x:q.x,y:q.y,r:q.r,t:0,c:perfect?'#ffd166':q.c});if(perfect){rings.push({x:q.x,y:q.y,r:q.r,t:-.12,c:'#fff'});flash=.35;flashC='#ffd166';burst(mx,my,'#ffd166',26,150)}
@@ -245,6 +267,8 @@ function die(){
     $('overTitle').textContent=mode==='daily'?'Défi du '+DAY_LABEL:mode==='hard'?'Score (difficile)':'Score';
     $('final').textContent=score;$('rec').hidden=!rec||score===0;$('rec').textContent=mode==='daily'?'Record du jour !':'Nouveau record !';
     $('overBest').textContent=score===0?(mode==='hard'?'Sans trait de visée, c\'est dur ! Recommence.':'Indice : touche quand le pointillé traverse le cercle suivant.'):overText();$('cont').hidden=used||mode==='daily';
+    $('overRk').hidden=!runRk;$('overRk').textContent=runRk?(runRk+(runRk>1?' fusées gagnées':' fusée gagnée')+' cette partie'):'';
+    $('cont').innerHTML=rockets>=3?'Continuer<small>utiliser 3 fusées (tu en as '+rockets+')</small>':'Continuer<small>regarder une pub</small>';
     $('noads').hidden=noAds;$('copy').textContent='Copier mon score';$('over').hidden=false;
   },750);
 }
@@ -264,16 +288,24 @@ function update(dt){
     placeMoon();
   }else if(state==='fly'){
     mx+=vx*dt;my+=vy*dt;focus=my;
-    for(let i=0;i<planets.length;i++){if(i===src)continue;const q=planets[i],dx=mx-q.x,dy=my-q.y,d=Math.hypot(dx,dy);if(d<q.orb+8){capture(i,dx,dy,d);break}}
+    for(let i=0;i<planets.length;i++){if(i===src)continue;const q=planets[i],dx=mx-q.x,dy=my-q.y,d=Math.hypot(dx,dy);if(d<q.orb+4){capture(i,dx,dy,d);break}}
     for(const w of words)if(!w.got&&Math.hypot(mx-w.x,my-w.y)<24){w.got=true;say(nextWord());chime(5,.05);burst(w.x,w.y,'#fff6c2',18,70)}
-    if(state==='fly'&&(mx<-30||mx>430||my>camY+VH+30||my<camY-120))die();
+    flyT+=dt;
+    if(state==='fly'){
+      if(mx<MR){mx=MR;vx=Math.abs(vx);rings.push({x:mx,y:my,r:4,t:.2,c:'#6cc4ff'});beep(300,.06,'triangle',.04)}
+      if(mx>400-MR){mx=400-MR;vx=-Math.abs(vx);rings.push({x:mx,y:my,r:4,t:.2,c:'#6cc4ff'});beep(300,.06,'triangle',.04)}
+      for(const b of boosts)if(!b.got&&Math.hypot(mx-b.x,my-b.y)<24){b.got=true;vx*=1.45;vy*=1.45;flyT=Math.max(0,flyT-.4);rings.push({x:b.x,y:b.y,r:10,t:0,c:'#5ce1b5'});burst(b.x,b.y,'#5ce1b5',20,140);pops.push({x:b.x,y:b.y-20,t:0,s:'Boost +1',c:'#5ce1b5'});chime(6,.06);buzz(12);if(mode!=='calm')addPts(1)}
+      for(const k of pick)if(!k.got&&Math.hypot(mx-k.x,my-k.y)<24){k.got=true;rockets++;store.set('orbito.rockets',rockets);burst(k.x,k.y,'#6cc4ff',22,120);pops.push({x:k.x,y:k.y-20,t:0,s:'+1 fusée',c:'#6cc4ff'});chime(7,.06);buzz(12)}
+      if(my>camY+VH+30||flyT>2.6)die();
+    }
   }else if(state==='return'){
     fade-=dt*1.4;
     if(fade<=0){const p=planets[cur];rad=p.orb;ang=-Math.PI/2;state='orbit';fade=0;placeMoon();trail=[];}
   }
   if(state==='orbit'&&fade<1)fade=Math.min(1,fade+dt*1.5);
-  if((state==='orbit'||state==='fly')&&inv<=0&&mode!=='calm')for(const r of rocks)if(Math.hypot(mx-r.x,my-r.y)<r.r+MR-5){die();break}
-  if(state!=='dead'&&state!=='return'){camT=Math.min(camT,focus-VH*.68);trail.push({x:mx,y:my});if(trail.length>18)trail.shift()}
+  if((state==='orbit'||state==='fly')&&inv<=0&&mode!=='calm')for(const r of rocks)if(Math.hypot(mx-r.x,my-r.y)<r.r+MR-4){die();break}
+  if(state==='fly')camT=Math.min(camT,my-VH*.6);else if(state!=='dead')camT=planets[cur].y-VH*.7;
+  if(state!=='dead'&&state!=='return'){trail.push({x:mx,y:my});if(trail.length>18)trail.shift()}
   camY+=(camT-camY)*Math.min(1,dt*4);
   while(planets[planets.length-1].y>camY-300)addPlanet();
   for(const q of parts){q.x+=q.vx*dt;q.y+=q.vy*dt;q.vx*=.96;q.vy*=.96;q.l-=dt}
@@ -324,8 +356,14 @@ function draw(){
   if(ox>4){ctx.fillStyle='rgba(255,255,255,.035)';ctx.fillRect(ox,0,400*S,H)}
   const sh=shake>0?(R()-.5)*shake:0;
   ctx.setTransform(dpr*S,0,0,dpr*S,dpr*(ox+sh),-dpr*camY*S);
+  ctx.fillStyle='rgba(108,196,255,.18)';ctx.fillRect(camY*0-2,camY,3,VH);ctx.fillRect(399,camY,3,VH);
   planets.forEach(drawPlanet);
   words.forEach(drawWord);
+  for(const b of boosts){if(b.got||b.y-camY<-40||b.y-camY>VH+40)continue;const pu=1+.12*Math.sin(time*6);
+    const gg=ctx.createRadialGradient(b.x,b.y,2,b.x,b.y,26*pu);gg.addColorStop(0,'rgba(92,225,181,.6)');gg.addColorStop(1,'rgba(92,225,181,0)');ctx.fillStyle=gg;circle(b.x,b.y,26*pu);ctx.fill();
+    ctx.strokeStyle='#5ce1b5';ctx.lineWidth=3;circle(b.x,b.y,14*pu);ctx.stroke();
+    ctx.fillStyle='#5ce1b5';for(const o of[-5,3]){ctx.beginPath();ctx.moveTo(b.x-5,b.y+o+4);ctx.lineTo(b.x,b.y+o-2);ctx.lineTo(b.x+5,b.y+o+4);ctx.lineTo(b.x+5,b.y+o+6);ctx.lineTo(b.x,b.y+o);ctx.lineTo(b.x-5,b.y+o+6);ctx.fill()}}
+  for(const k of pick){if(k.got||k.y-camY<-40||k.y-camY>VH+40)continue;const gg=ctx.createRadialGradient(k.x,k.y,2,k.x,k.y,24);gg.addColorStop(0,'rgba(108,196,255,.5)');gg.addColorStop(1,'rgba(108,196,255,0)');ctx.fillStyle=gg;circle(k.x,k.y,24);ctx.fill();drawRocket(k.x,k.y+Math.sin(time*3)*3,1.1,Math.sin(time*2)*.3)}
   for(const r of rocks){
     if(r.y-camY<-30||r.y-camY>VH+30)continue;
     ctx.save();ctx.translate(r.x,r.y);ctx.rotate(r.a);ctx.beginPath();
@@ -352,7 +390,8 @@ function draw(){
   ctx.globalAlpha=1;
   for(const q of parts){ctx.globalAlpha=Math.max(0,q.l);ctx.fillStyle=q.c;circle(q.x,q.y,2.2);ctx.fill()}
   ctx.globalAlpha=1;ctx.textAlign='center';ctx.font='700 18px Fredoka, system-ui, sans-serif';
-  for(const q of pops){ctx.globalAlpha=1-q.t;ctx.fillStyle=q.c;ctx.fillText(q.s,q.x,q.y-q.t*30)}
+  ctx.font='700 18px Fredoka, system-ui, sans-serif';
+  for(const q of pops){if(q.t<0)continue;ctx.globalAlpha=1-q.t;ctx.fillStyle=q.c;ctx.fillText(q.s,q.x,q.y-q.t*30)}
   ctx.globalAlpha=1;
   if(flash>0){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.globalAlpha=flash*.5;ctx.fillStyle=flashC;ctx.fillRect(0,0,W,H);ctx.globalAlpha=1}
 }
@@ -370,6 +409,7 @@ function start(m){
 function toMenu(){
   padStop();$('over').hidden=true;mode='classic';state='menu';reset();state='menu';hud();
   $('menuBest').textContent=best?'Meilleur : '+best:'';
+  $('menuRk').textContent=rockets?'Tes fusées : '+rockets:'';
   $('dailyInfo').textContent=dailyBest?'Ton meilleur du jour : '+dailyBest:'les mêmes planètes pour tout le monde';
   $('menu').hidden=false;$('msg').classList.remove('on');
 }
@@ -389,7 +429,7 @@ addEventListener('pointerdown',e=>{if(e.target===cv||e.target===document.body||e
 addEventListener('keydown',e=>{if(e.code!=='Space'&&e.code!=='ArrowUp')return;e.preventDefault();if(!$('help').hidden){$('helpGo').click();return}if(state==='menu'&&!$('menu').hidden)start('classic');else tap()});
 // Pubs : jamais pendant les 3 premières parties, au plus une toutes les 90 secondes, jamais en mode calme
 $('again').onclick=()=>{$('over').hidden=true;const go=()=>start();const t=Date.now();if(runs>=3&&t-lastAd>90000){lastAd=t;Ads.interstitial(go)}else go()};
-$('cont').onclick=()=>{used=true;$('over').hidden=true;Ads.rewarded(()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()})};
+$('cont').onclick=()=>{used=true;$('over').hidden=true;const back=()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()};if(rockets>=3){rockets-=3;store.set('orbito.rockets',rockets);back();return}Ads.rewarded(()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()})};
 $('copy').onclick=()=>{const t=shareText();try{navigator.clipboard.writeText(t).then(()=>{$('copy').textContent='Copié !'},()=>{$('copy').textContent=t})}catch(e){$('copy').textContent=t}};
 $('noads').onclick=()=>{noAds=true;store.set('orbito.noads',true);$('noads').hidden=true};
 

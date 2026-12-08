@@ -133,6 +133,11 @@ let best=store.get('orbito.best',0),bestHard=store.get('orbito.besthard',0),seen
 const now0=new Date(),YMD=now0.getFullYear()*10000+(now0.getMonth()+1)*100+now0.getDate();
 const DAY_LABEL=now0.toLocaleDateString('fr-FR',{day:'numeric',month:'long'});
 const dailyKey='orbito.daily.'+YMD;let dailyBest=store.get(dailyKey,0);
+// Repères : altitude de la dernière chute et de la partie record, par mode (gardés sur l'appareil)
+const mkKey=()=>'orbito.mk.'+(mode==='daily'?'daily.'+YMD:mode);
+let marks={},passed=false;
+function loadMarks(){marks=mode==='calm'?{}:store.get(mkKey(),{});passed=false}
+function saveMarks(){if(mode!=='calm')store.set(mkKey(),marks)}
 function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 
 // Mots doux (écrits par l'équipe d'Orbito, pas par d'autres joueurs)
@@ -165,7 +170,11 @@ function padStart(){if(pad||!soundOn)return;try{const ac=actx(),out=ac.createGai
   const play=()=>{const t=ac.currentTime;for(const f of CHORDS[k++%4]){const o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=f;o.detune.value=(R()-.5)*10;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.18,t+2.5);g.gain.linearRampToValueAtTime(0,t+8);o.connect(g).connect(lp);o.start(t);o.stop(t+8.2)}};
   play();pad={out,iv:setInterval(play,6000)}}catch(e){}}
 function padStop(){if(!pad)return;try{clearInterval(pad.iv);pad.out.gain.linearRampToValueAtTime(0,ac.currentTime+1.5)}catch(e){}pad=null}
-const buzz=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
+// Vibration : dans l'app, moteur haptique de l'iPhone (Capacitor Haptics). Dans le navigateur : navigator.vibrate (Android)
+// et, sur iPhone (Safari iOS 18+), petite astuce avec un interrupteur caché qui déclenche un retour haptique.
+let hxL=null;function iosTick(){try{if(!hxL){const i=document.createElement('input');i.type='checkbox';i.setAttribute('switch','');i.id='hx';hxL=document.createElement('label');hxL.htmlFor='hx';const w=document.createElement('div');w.style.cssText='position:fixed;left:-99px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';w.append(i,hxL);document.body.append(w)}hxL.click()}catch(e){}}
+const IOS_WEB=/iP(hone|ad|od)/.test(navigator.userAgent)&&!navigator.vibrate;
+const buzz=ms=>{try{if(navigator.vibrate)navigator.vibrate(ms);else if(IOS_WEB){iosTick();if(ms>60)setTimeout(iosTick,90)}}catch(e){}};
 
 function resize(){
   dpr=Math.min(window.devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
@@ -205,6 +214,7 @@ function reset(){
   planets=[{bx:200,x:200,y:0,r:30,orb:mode==='calm'?76:64,amp:0,ph:0,sp:0,c:COLORS[0],band:true,cr:[.3,.6,.8]}];
   rocks=[];words=[];parts=[];trail=[];pops=[];boosts=[];pick=[];runRk=0;gauge=0;rkLeft=0;
   for(let i=0;i<6;i++)addPlanet();
+  loadMarks();
   cur=src=top=0;ang=Math.PI;dir=1;rad=planets[0].orb;score=0;used=false;inv=0;chain=0;fade=1;
   camY=camT=-VH*.68;placeMoon();hud();
 }
@@ -250,7 +260,7 @@ function capture(i,dx,dy,d){
   }
   rings.push({x:q.x,y:q.y,r:q.r,t:0,c:perfect?'#ffd166':q.c});if(perfect){rings.push({x:q.x,y:q.y,r:q.r,t:-.12,c:'#fff'});flash=.35;flashC='#ffd166';burst(mx,my,'#ffd166',26,150)}
   if(chain>=3&&mode!=='calm'&&chain%3===0)pops.push({x:q.x,y:q.y+q.orb+26,t:0,s:'Série x'+chain+' !',c:'#5ce1b5'});
-  hintT=0;state='orbit';chime(chain+(perfect?2:0),mode==='calm'?.045:.06);buzz(15);burst(mx,my,q.c,14,90);
+  hintT=0;state='orbit';chime(chain+(perfect?2:0),mode==='calm'?.045:.06);buzz(perfect?45:30);burst(mx,my,q.c,14,90);
 }
 function overText(){
   if(mode==='daily')return dailyBest>score?'Meilleur du jour : '+dailyBest:'Ton meilleur score du jour !';
@@ -264,10 +274,11 @@ function die(){
   }
   flash=.25;flashC='#ff6b6b';rings.push({x:mx,y:my,r:4,t:0,c:'#ff6b6b'});
   state='dead';deaths++;runs++;chain=0;buzz(140);beep(150,.45,'sawtooth',.05);shake=10;burst(mx,my,'#fff',30,160);
-  let rec=false;
+  let rec=false;const hy=Math.min(my,planets[top].y);
   if(mode==='daily'){if(score>dailyBest){dailyBest=score;store.set(dailyKey,dailyBest);rec=true}if(score>best){best=score;store.set('orbito.best',best)}}
   else if(mode==='hard'){rec=score>bestHard;if(rec){bestHard=score;store.set('orbito.besthard',bestHard)}}
   else{rec=score>best;if(rec){best=score;store.set('orbito.best',best)}}
+  marks.last=hy;const top0=mode==='daily'?dailyBest:mode==='hard'?bestHard:best;if(rec||(score>0&&score>=top0&&marks.best==null)){marks.best=hy;marks.bs=score}saveMarks();
   hud();
   setTimeout(()=>{
     $('overTitle').textContent=mode==='daily'?'Défi du '+DAY_LABEL:mode==='hard'?'Score (difficile)':'Score';
@@ -309,7 +320,7 @@ function update(dt){
     vx+=(dx/L*sp-vx)*Math.min(1,dt*6);vy+=(dy/L*sp-vy)*Math.min(1,dt*6);mx+=vx*dt;my+=vy*dt;
     if(R()<.9)parts.push({x:mx-vx*.03,y:my-vy*.03,vx:-vx*.25+(R()-.5)*80,vy:-vy*.25+(R()-.5)*80,l:.5,c:R()<.5?'#ffd166':'#ff6b6b'});
     if(L<tg.r+18){top++;cur=src=top;chain++;rings.push({x:tg.x,y:tg.y,r:tg.r,t:0,c:'#ffd166'});burst(tg.x,tg.y,tg.c,16,120);
-      pops.push({x:tg.x,y:tg.y-tg.orb-10,t:0,s:'+1',c:'#ffd166'});chime(chain,.06);addPts(1);rkLeft--;
+      pops.push({x:tg.x,y:tg.y-tg.orb-10,t:0,s:'+1',c:'#ffd166'});chime(chain,.06);buzz(30);addPts(1);rkLeft--;
       if(rkLeft<=0){const q=planets[cur];rad=q.orb;ang=Math.atan2(my-q.y,mx-q.x);dir=1;placeMoon();state='orbit';inv=1.2;trail=[];rings.push({x:q.x,y:q.y,r:q.orb,t:.2,c:'#fff'})}}
   }else if(state==='return'){
     fade-=dt*1.4;
@@ -317,6 +328,7 @@ function update(dt){
   }
   if(state==='orbit'&&fade<1)fade=Math.min(1,fade+dt*1.5);
   if((state==='orbit'||state==='fly')&&inv<=0&&mode!=='calm')for(const r of rocks)if(Math.hypot(mx-r.x,my-r.y)<r.r+MR-4){die();break}
+  if(!passed&&marks.best!=null&&state!=='dead'&&state!=='menu'&&my<marks.best){passed=true;say('Tu dépasses ton record, continue !',1800);chime(7,.07);buzz(60);flash=.3;flashC='#ffd166'}
   if(state==='fly'||state==='rocket')camT=Math.min(camT,my-VH*.6);else if(state!=='dead')camT=planets[cur].y-VH*.7;
   if(state!=='dead'&&state!=='return'){trail.push({x:mx,y:my});if(trail.length>18)trail.shift()}
   camY+=(camT-camY)*Math.min(1,dt*4);
@@ -355,6 +367,13 @@ function drawWord(w){
   for(let j=0;j<10;j++){const a=-Math.PI/2+j*Math.PI/5,rr=(j%2?3.6:9)*s;ctx.lineTo(w.x+Math.cos(a)*rr,w.y+Math.sin(a)*rr)}
   ctx.closePath();ctx.fill();
 }
+function drawMark(y,c,txt,alt){
+  if(y==null||y-camY<-20||y-camY>VH+20)return;
+  ctx.save();ctx.globalAlpha=.85;ctx.strokeStyle=c;ctx.lineWidth=2.5;ctx.setLineDash([10,6]);ctx.lineDashOffset=-time*12;
+  ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(400,y);ctx.stroke();ctx.setLineDash([]);
+  ctx.font='700 12px Fredoka, system-ui, sans-serif';ctx.textAlign=alt?'left':'right';ctx.textBaseline='bottom';ctx.fillStyle=c;
+  ctx.fillText(txt,alt?6:394,alt?y+16:y-4);ctx.restore();
+}
 function draw(){
   ctx.setTransform(dpr,0,0,dpr,0,0);
   const calm=mode==='calm'&&state!=='menu';
@@ -370,6 +389,7 @@ function draw(){
   const sh=shake>0?(R()-.5)*shake:0;
   ctx.setTransform(dpr*S,0,0,dpr*S,dpr*(ox+sh),-dpr*camY*S);
   ctx.fillStyle='rgba(108,196,255,.18)';ctx.fillRect(camY*0-2,camY,3,VH);ctx.fillRect(399,camY,3,VH);
+  if(state!=='menu'&&mode!=='calm'){drawMark(marks.best,'#ffd166',passed?'Record battu !':'Record'+(marks.bs?' '+marks.bs:''),0);drawMark(marks.last,'#ff6b6b','Dernière chute',marks.best!=null&&Math.abs(marks.last-marks.best)<26?1:0)}
   planets.forEach(drawPlanet);
   words.forEach(drawWord);
   for(const b of boosts){if(b.got||b.y-camY<-40||b.y-camY>VH+40)continue;const pu=1+.12*Math.sin(time*6);
@@ -436,7 +456,7 @@ $('bCalm').onclick=()=>{chime(2,.04);start('calm')};
 $('bSound').onclick=()=>{soundOn=!soundOn;store.set('orbito.sound',soundOn);$('bSound').textContent='Son : '+(soundOn?'activé':'coupé');if(!soundOn)padStop()};
 $('bSound').textContent='Son : '+(soundOn?'activé':'coupé');
 $('menuBtn').addEventListener('pointerdown',e=>e.stopPropagation());
-$('menuBtn').onclick=()=>{if(mode!=='calm'&&score>best){best=score;store.set('orbito.best',best)}toMenu()};
+$('menuBtn').onclick=()=>{if(mode!=='calm'&&score>best){best=score;store.set('orbito.best',best);if(mode==='classic'){marks.best=Math.min(my,planets[top].y);marks.bs=score;saveMarks()}}toMenu()};
 $('toMenu').onclick=toMenu;
 addEventListener('pointerdown',e=>{if(e.target===cv||e.target===document.body||e.target.id==='hud'||e.target.id==='msg')tap()});
 addEventListener('keydown',e=>{if(e.code!=='Space'&&e.code!=='ArrowUp')return;e.preventDefault();if(!$('help').hidden){$('helpGo').click();return}if(state==='menu'&&!$('menu').hidden)start('classic');else tap()});

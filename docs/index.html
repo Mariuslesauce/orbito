@@ -55,6 +55,12 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
 #help .tip{font-size:15px;opacity:.75;max-width:320px}
 #bHard{background:#ff9e8a}
 #ad{background:#0b0620;z-index:5}
+#shareOv{background:#0b0620;z-index:6;gap:12px}
+#shareOv img{width:min(300px,70vw,calc((100vh - 260px)*.8));border-radius:20px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#shareOv .row{display:flex;flex-direction:column;gap:10px;width:min(300px,100%)}
+#shareOv a{text-decoration:none;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:600;border-radius:16px;min-height:52px;background:#fff;color:#2a1160}
+#overDaily{font-size:15px;opacity:.8;line-height:1.4}
+#overDaily b{color:#ffd166;font-weight:600}
 #ad .lab{font-size:15px;opacity:.6}
 #adCount{font-size:64px;font-weight:700}
 #ad .box{width:min(300px,100%);aspect-ratio:16/10;border:2px dashed rgba(255,255,255,.25);border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:15px;opacity:.7;padding:16px}
@@ -77,6 +83,7 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
     <button id="bDaily">Défi du jour<small id="dailyInfo">les mêmes planètes pour tout le monde</small></button>
     <button id="bHard">Difficile<small>sans le trait de visée</small></button>
     <button id="bCalm">Dérive<small>mode calme : pas de score, pas d'échec, pas de pub</small></button>
+    <button id="bRank" class="link" hidden>Classements Game Center</button>
     <button id="bHelp" class="link">Comment jouer ?</button>
     <button id="bSound" class="link">Son : activé</button>
   </div>
@@ -90,9 +97,11 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
     <div class="rec" id="rec" hidden>Nouveau record !</div>
     <div class="best" id="overBest"></div>
     <div class="rec" id="overRk" hidden></div>
+    <div id="overDaily" hidden></div>
     <button id="cont">Continuer<small>regarder une pub</small></button>
     <button id="again">Rejouer</button>
-    <button id="copy" class="ghost">Copier mon score</button>
+    <button id="copy" class="ghost">Partager mon score</button>
+    <button id="overRank" class="link" hidden>Voir le classement</button>
     <button id="toMenu" class="link">Menu</button>
     <button id="noads" class="link">Retirer les pubs (achat simulé)</button>
   </div>
@@ -117,6 +126,15 @@ button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   <div id="adCount">3</div>
 </div>
 
+<div id="shareOv" class="ov" hidden>
+  <img id="shareImg" alt="Vignette de ton score Orbito">
+  <div class="row">
+    <a id="shareSave" download="Orbito-score.png">Enregistrer l'image</a>
+    <button id="shareCopy" class="ghost">Copier le message</button>
+    <button id="shareClose" class="link">Fermer</button>
+  </div>
+</div>
+
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -130,9 +148,15 @@ const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.
 let best=store.get('orbito.best',0),bestHard=store.get('orbito.besthard',0),seenHelp=store.get('orbito.help',false),noAds=store.get('orbito.noads',false),soundOn=store.get('orbito.sound',true);
 
 // Défi du jour : graine tirée de la date locale, donc les mêmes planètes pour tout le monde, même hors connexion
-const now0=new Date(),YMD=now0.getFullYear()*10000+(now0.getMonth()+1)*100+now0.getDate();
-const DAY_LABEL=now0.toLocaleDateString('fr-FR',{day:'numeric',month:'long'});
-const dailyKey='orbito.daily.'+YMD;let dailyBest=store.get(dailyKey,0);
+const ymdOf=d=>d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate();
+let YMD=0,DAY_LABEL='',dailyKey='',dailyBest=0,worldDaily=null;
+function refreshDay(){const d=new Date(),y=ymdOf(d);if(y===YMD)return;YMD=y;DAY_LABEL=d.toLocaleDateString('fr-FR',{day:'numeric',month:'long'});dailyKey='orbito.daily.'+YMD;dailyBest=store.get(dailyKey,0);worldDaily=null}
+refreshDay();
+// Série de jours : combien de jours d'affilée le défi a été joué
+let streak=store.get('orbito.streak',{d:0,n:0});
+function streakNow(){const y=new Date();y.setDate(y.getDate()-1);return streak.d===YMD||streak.d===ymdOf(y)?streak.n:0}
+function streakPlayed(){if(streak.d===YMD)return;streak={d:YMD,n:streakNow()+1};store.set('orbito.streak',streak)}
+function untilTomorrow(){const d=new Date(),t=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1),m=Math.ceil((t-d)/60000);return Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')}
 // Repères : altitude de la dernière chute et de la partie record, par mode (gardés sur l'appareil)
 const mkKey=()=>'orbito.mk.'+(mode==='daily'?'daily.'+YMD:mode);
 let marks={},passed=false;
@@ -148,11 +172,81 @@ function nextWord(){if(!wordBag.length)wordBag=WORDS.map((w,i)=>i).sort(()=>R()-
 let msgT=null;
 function say(t,ms){const m=$('msg');m.textContent=t;m.classList.add('on');clearTimeout(msgT);msgT=setTimeout(()=>m.classList.remove('on'),ms||4200)}
 
-// PUBS : simulation. Dans l'app, remplacer par AdMob (@capacitor-community/admob)
-const Ads={
-  interstitial(done){if(noAds)return done();showAd('Publicité',2,done)},
-  rewarded(onReward,onFail){showAd('Vidéo récompensée',3,onReward)}
+// ===== PUBS =====
+// Dans l'app iPhone : vraies pubs AdMob. Dans le navigateur : simulation.
+// Les IDs ci-dessous sont les IDs de TEST officiels de Google.
+// Avant la publication, remplacer par tes vrais IDs (voir GUIDE-PUBS.md) et mettre testing:false.
+const AD_CONFIG={
+  testing:true,
+  interstitial:'ca-app-pub-3940256099942544/4411468910',
+  rewarded:'ca-app-pub-3940256099942544/1712485313'
 };
+const CAP=window.Capacitor,NATIVE=!!(CAP&&CAP.isNativePlatform&&CAP.isNativePlatform());
+const PL=NATIVE?CAP.Plugins:{},AM=PL.AdMob;
+let interReady=false,rewReady=false,interCb=null,rewCb=null,rewGot=false;
+function loadInter(){AM.prepareInterstitial({adId:AD_CONFIG.interstitial,isTesting:AD_CONFIG.testing}).then(()=>{interReady=true},()=>{interReady=false;setTimeout(loadInter,30000)})}
+function loadRew(){AM.prepareRewardVideoAd({adId:AD_CONFIG.rewarded,isTesting:AD_CONFIG.testing}).then(()=>{rewReady=true},()=>{rewReady=false;setTimeout(loadRew,30000)})}
+function endInter(){interReady=false;loadInter();const cb=interCb;interCb=null;if(cb)cb()}
+function endRew(){rewReady=false;loadRew();const cb=rewCb;rewCb=null;if(cb)cb(rewGot)}
+// HORS CONNEXION : le jeu ne dépend jamais d'internet. Tout est dans l'app (jeu, police, sons).
+// Sans réseau, les pubs ne se chargent pas et sont simplement sautées ; elles se rechargent quand la connexion revient.
+let consentDone=false,adsStarted=false;
+async function askConsent(){
+  if(consentDone)return;
+  try{const ci=await AM.requestConsentInfo();if(ci.isConsentFormAvailable&&ci.status==='REQUIRED')await AM.showConsentForm();consentDone=true}catch(e){}
+}
+addEventListener('online',()=>{if(!AM||!adsStarted)return;askConsent().then(()=>{if(!interReady)loadInter();if(!rewReady)loadRew()})});
+async function adsInit(){
+  if(!AM)return;
+  try{
+    // 1. Consentement RGPD (formulaire Google, obligatoire en Europe) ; sans réseau, redemandé au retour de la connexion
+    await askConsent();
+    // 2. Autorisation de suivi Apple (ATT)
+    try{const t=await AM.trackingAuthorizationStatus();if(t.status==='notDetermined')await AM.requestTrackingAuthorization()}catch(e){}
+    // 3. Démarrage AdMob
+    await AM.initialize({initializeForTesting:AD_CONFIG.testing});
+    AM.addListener('interstitialAdDismissed',endInter);
+    AM.addListener('interstitialAdFailedToShow',endInter);
+    AM.addListener('onRewardedVideoAdReward',()=>{rewGot=true});
+    AM.addListener('onRewardedVideoAdDismissed',endRew);
+    AM.addListener('onRewardedVideoAdFailedToShow',endRew);
+    adsStarted=true;loadInter();loadRew();
+  }catch(e){}
+}
+const Ads={
+  interstitial(done){
+    if(noAds)return done();
+    if(NATIVE){if(!interReady)return done();interCb=done;AM.showInterstitial().catch(endInter);return}
+    showAd('Publicité',2,done);
+  },
+  rewarded(onReward,onFail){
+    if(NATIVE){
+      if(!rewReady)return onFail(navigator.onLine===false?'Pas de connexion internet':'Pas de vidéo disponible pour le moment');
+      rewGot=false;rewCb=ok=>ok?onReward():onFail('Vidéo interrompue');AM.showRewardVideoAd().catch(endRew);return;
+    }
+    showAd('Vidéo récompensée',3,onReward);
+  }
+};
+// ===== GAME CENTER (app iPhone uniquement) =====
+// Classements : un général, un difficile et un pour le défi du jour (remis à zéro chaque jour par Apple).
+// Les identifiants doivent être les mêmes que dans App Store Connect.
+const LB={classic:'orbito.classique',hard:'orbito.difficile',daily:'orbito.defi'};
+const ON=PL.OrbitoNative;let gcOn=false;
+function gcInit(){
+  if(!ON)return;$('bRank').hidden=false;
+  ON.signIn().then(r=>{gcOn=!!(r&&r.authenticated);if(!gcOn)return;
+    // remonte les records déjà faits sur l'iPhone
+    if(best)gcSubmit('classic',best);if(bestHard)gcSubmit('hard',bestHard);if(dailyBest)gcSubmit('daily',dailyBest);gcWorld()}).catch(()=>{});
+}
+function gcSubmit(m,v){if(gcOn&&LB[m]&&v>0)return ON.submitScore({leaderboardIds:[LB[m]],score:v}).catch(()=>{});return Promise.resolve()}
+// Le score à battre du défi du jour : le meilleur du monde aujourd'hui
+function gcWorld(){if(!gcOn)return;const y=YMD;ON.topScore({leaderboardId:LB.daily}).then(r=>{if(y===YMD&&r&&r.score!=null){worldDaily=r;dailyInfo();if(!$('over').hidden&&mode==='daily')$('overDaily').innerHTML=dailyPanel()}}).catch(()=>{})}
+function gcShow(m){if(!ON)return;const go=()=>ON.showLeaderboard({leaderboardId:LB[m]||''}).catch(()=>{});if(gcOn)go();else ON.signIn().then(r=>{gcOn=!!(r&&r.authenticated);if(gcOn)go()}).catch(()=>{})}
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// Sauvegarde du record aussi dans les préférences de l'iPhone
+if(NATIVE&&PL.Preferences)PL.Preferences.get({key:'best'}).then(r=>{const v=+(r&&r.value)||0;if(v>best){best=v;store.set('orbito.best',best);$('menuBest').textContent='Meilleur : '+best}}).catch(()=>{});
+function saveBest(){store.set('orbito.best',best);if(NATIVE&&PL.Preferences)PL.Preferences.set({key:'best',value:String(best)}).catch(()=>{})}
 function showAd(label,secs,done){
   $('adLabel').textContent=label+' (simulation)';$('ad').hidden=false;
   let n=secs;$('adCount').textContent=n;
@@ -204,7 +298,7 @@ function padStop(){if(!pad)return;try{clearInterval(pad.iv);pad.out.gain.linearR
 // et, sur iPhone (Safari iOS 18+), petite astuce avec un interrupteur caché qui déclenche un retour haptique.
 let hxL=null;function iosTick(){try{if(!hxL){const i=document.createElement('input');i.type='checkbox';i.setAttribute('switch','');i.id='hx';hxL=document.createElement('label');hxL.htmlFor='hx';const w=document.createElement('div');w.style.cssText='position:fixed;left:-99px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';w.append(i,hxL);document.body.append(w)}hxL.click()}catch(e){}}
 const IOS_WEB=/iP(hone|ad|od)/.test(navigator.userAgent)&&!navigator.vibrate;
-const buzz=ms=>{try{if(navigator.vibrate)navigator.vibrate(ms);else if(IOS_WEB){iosTick();if(ms>60)setTimeout(iosTick,90)}}catch(e){}};
+const buzz=ms=>{try{if(NATIVE&&PL.Haptics){PL.Haptics.impact({style:ms>60?'HEAVY':ms>12?'MEDIUM':'LIGHT'});return}if(navigator.vibrate)navigator.vibrate(ms);else if(IOS_WEB){iosTick();if(ms>60)setTimeout(iosTick,90)}}catch(e){}};
 
 function resize(){
   dpr=Math.min(window.devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
@@ -305,21 +399,137 @@ function die(){
   flash=.25;flashC='#ff6b6b';rings.push({x:mx,y:my,r:4,t:0,c:'#ff6b6b'});
   state='dead';deaths++;runs++;chain=0;buzz(140);sfx('die');shake=10;burst(mx,my,'#fff',30,160);
   let rec=false;const hy=Math.min(my,planets[top].y);
-  if(mode==='daily'){if(score>dailyBest){dailyBest=score;store.set(dailyKey,dailyBest);rec=true}if(score>best){best=score;store.set('orbito.best',best)}}
+  if(mode==='daily'){streakPlayed();if(score>dailyBest){dailyBest=score;store.set(dailyKey,dailyBest);rec=true}if(score>best){best=score;saveBest()}gcSubmit('daily',score).then(gcWorld)}
   else if(mode==='hard'){rec=score>bestHard;if(rec){bestHard=score;store.set('orbito.besthard',bestHard)}}
-  else{rec=score>best;if(rec){best=score;store.set('orbito.best',best)}}
+  else{rec=score>best;if(rec){best=score;saveBest()}}
+  if(mode!=='daily')gcSubmit(mode,score);
   marks.last=hy;const top0=mode==='daily'?dailyBest:mode==='hard'?bestHard:best;if(rec||(score>0&&score>=top0&&marks.best==null)){marks.best=hy;marks.bs=score}saveMarks();
   hud();
   setTimeout(()=>{
     $('overTitle').textContent=mode==='daily'?'Défi du '+DAY_LABEL:mode==='hard'?'Score (difficile)':'Score';
     $('final').textContent=score;$('rec').hidden=!rec||score===0;$('rec').textContent=mode==='daily'?'Record du jour !':'Nouveau record !';
     $('overBest').textContent=score===0?(mode==='hard'?'Sans trait de visée, c\'est dur ! Recommence.':'Indice : touche quand le pointillé traverse le cercle suivant.'):overText();$('cont').hidden=used||mode==='daily';
+    $('overDaily').hidden=mode!=='daily';if(mode==='daily')$('overDaily').innerHTML=dailyPanel();
+    $('overRank').hidden=!ON;
     $('overRk').hidden=!runRk;$('overRk').textContent=runRk?(runRk+(runRk>1?' décollages en fusée':' décollage en fusée')+' cette partie'):'';
     $('cont').innerHTML='Continuer<small>regarder une pub</small>';
-    $('noads').hidden=noAds;$('copy').textContent='Copier mon score';$('over').hidden=false;
+    $('noads').hidden=noAds||NATIVE;$('copy').textContent='Partager mon score';$('cont').innerHTML='Continuer<small>regarder une pub</small>';$('over').hidden=false;
   },750);
 }
-function shareText(){return mode==='daily'?"Défi Orbito du "+DAY_LABEL+" : "+score+" planètes. Mêmes planètes pour tout le monde, tu fais mieux ?":"J'ai fait "+score+" sur Orbito. Tu fais mieux ?"}
+function dailyPanel(){
+  const w=worldDaily,n=streakNow();let h='';
+  if(w&&w.score!=null)h+='Record du monde aujourd\'hui : <b>'+w.score+'</b>'+(w.name?' ('+esc(w.name)+')':'')+(w.rank?'<br>Ton classement : '+w.rank+(w.players?' sur '+w.players:''):'')+'<br>';
+  if(n>1)h+='Série : <b>'+n+' jours</b> d\'affilée<br>';
+  return h+'Nouveau défi dans '+untilTomorrow();
+}
+function dailyInfo(){
+  const w=worldDaily,n=streakNow(),bits=[];
+  if(w&&w.score!=null)bits.push('Record du monde : '+w.score);
+  if(dailyBest)bits.push('Toi : '+dailyBest);
+  if(n>1&&streak.d!==YMD)bits.push('garde ta série de '+n+' jours');else if(n>1)bits.push('série : '+n+' jours');
+  $('dailyInfo').textContent=bits.length?bits.join(' · '):'les mêmes planètes pour tout le monde';
+}
+const SITE='https://mariuslesauce.github.io/orbito/';
+function shareText(){const n=streakNow();return (mode==='daily'?"Défi Orbito du "+DAY_LABEL+" : "+score+" points 🚀 Mêmes planètes pour tout le monde"+(n>1?" (série de "+n+" jours)":"")+". Tu fais mieux ?":"J'ai fait "+score+" points sur Orbito 🚀 Tu fais mieux ?")+" "+SITE}
+
+// ===== VIGNETTE DE PARTAGE =====
+// Une image 1080x1350 dessinée dans le jeu (aucune connexion) : fusée en feu qui fend les étoiles, la petite lune dans son sillage, le score en grand.
+function shareCard(o){
+  const Wc=1080,Hc=1350,c=document.createElement('canvas');c.width=Wc;c.height=Hc;const x=c.getContext('2d');
+  let sd=o.score*7919+31;const r=()=>(sd=sd*16807%2147483647)/2147483647;
+  const F=(w,s)=>w+' '+s+'px Fredoka, system-ui, sans-serif';
+  const ci=(a,b,rr)=>{x.beginPath();x.arc(a,b,rr,0,6.2832)};
+  // ciel
+  let g=x.createLinearGradient(0,0,0,Hc);g.addColorStop(0,'#0b0424');g.addColorStop(.55,'#1e0b4d');g.addColorStop(1,'#3a1477');x.fillStyle=g;x.fillRect(0,0,Wc,Hc);
+  for(const [nx,ny,nr,nc] of [[.15,.25,.55,'#ff6bd5'],[.9,.15,.5,'#6cc4ff'],[.8,.8,.6,'#c792ff'],[.1,.95,.5,'#ff9e5a']]){g=x.createRadialGradient(nx*Wc,ny*Hc,0,nx*Wc,ny*Hc,nr*Wc);g.addColorStop(0,nc+'40');g.addColorStop(1,nc+'00');x.fillStyle=g;x.fillRect(0,0,Wc,Hc)}
+  // direction du vol (vers le haut à droite)
+  const A=-0.62,ux=Math.cos(A),uy=Math.sin(A),RX=770,RY=880;
+  // étoiles
+  for(let i=0;i<260;i++){const sx=r()*Wc,sy=r()*Hc,sz=r();x.globalAlpha=.25+sz*.75;x.fillStyle=sz>.93?'#ffe9a8':'#fff';ci(sx,sy,sz>.9?2.6:1+sz);x.fill()}
+  // étoiles étirées par la vitesse
+  x.lineCap='round';
+  for(let i=0;i<70;i++){const sx=r()*Wc,sy=r()*Hc,L=40+r()*170;x.globalAlpha=.12+r()*.35;x.strokeStyle='#fff';x.lineWidth=1+r()*2.5;x.beginPath();x.moveTo(sx,sy);x.lineTo(sx-ux*L,sy-uy*L);x.stroke()}
+  x.globalAlpha=1;
+  // petites étoiles à 4 branches qui scintillent
+  const spark=(a,b,s,col)=>{x.save();x.translate(a,b);x.fillStyle=col;x.beginPath();for(let j=0;j<8;j++){const an=j*Math.PI/4,rr=j%2?s*.22:s;x.lineTo(Math.cos(an)*rr,Math.sin(an)*rr)}x.closePath();x.fill();x.restore()};
+  for(const [a,b,s] of [[140,700,22],[960,560,18],[880,1210,26],[230,1120,14],[640,640,12],[90,330,16]])spark(a,b,s,'rgba(255,255,255,.9)');
+  // planète du coin avec son orbite pointillée (le décor du jeu)
+  const pl=(a,b,rr,col,orb)=>{x.setLineDash([12,18]);x.lineWidth=5;x.strokeStyle=col;x.globalAlpha=.55;ci(a,b,orb);x.stroke();x.setLineDash([]);x.globalAlpha=1;
+    g=x.createRadialGradient(a,b,rr*.8,a,b,rr*2.1);g.addColorStop(0,col+'66');g.addColorStop(1,col+'00');x.fillStyle=g;ci(a,b,rr*2.1);x.fill();
+    x.fillStyle=col;ci(a,b,rr);x.fill();x.save();ci(a,b,rr);x.clip();x.fillStyle='rgba(255,255,255,.2)';x.fillRect(a-rr,b-rr*.15,rr*2,rr*.35);
+    g=x.createRadialGradient(a-rr*.45,b-rr*.45,rr*.05,a,b,rr*1.05);g.addColorStop(0,'rgba(255,255,255,.55)');g.addColorStop(.45,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(20,0,60,.4)');x.fillStyle=g;x.fillRect(a-rr,b-rr,rr*2,rr*2);x.restore()};
+  pl(985,1265,150,'#ff6b6b',235);pl(70,560,58,'#5ce1b5',105);
+  // traînée de feu de la fusée
+  // flamme : étroite à la tuyère, gonfle, puis s'effile avec des bords qui ondulent
+  const tail=(L,w0,stops,wob)=>{x.save();x.translate(RX,RY);x.rotate(A);g=x.createLinearGradient(-L,0,-44,0);stops.forEach(([p,cc])=>g.addColorStop(p,cc));x.fillStyle=g;
+    const N=40,top=[],bot=[];for(let i=0;i<=N;i++){const t=i/N,w=w0*(t<.14?.3+.7*Math.sin(t/.14*Math.PI/2):Math.pow(1-(t-.14)/.86,.9)),px=-44-t*L;
+      top.push([px,-w*(1+wob*Math.sin(t*19+1))]);bot.push([px,w*(1+wob*Math.sin(t*23+4))])}
+    x.beginPath();top.forEach(([a,b])=>x.lineTo(a,b));bot.reverse().forEach(([a,b])=>x.lineTo(a,b));x.closePath();x.fill();x.restore()};
+  x.globalCompositeOperation='lighter';
+  tail(1000,110,[[0,'rgba(255,40,90,0)'],[.5,'rgba(255,60,70,.32)'],[1,'rgba(255,110,50,.65)']],.16);
+  tail(760,72,[[0,'rgba(255,120,30,0)'],[.55,'rgba(255,140,40,.7)'],[1,'rgba(255,180,60,1)']],.12);
+  tail(470,40,[[0,'rgba(255,230,120,0)'],[.45,'rgba(255,235,150,.9)'],[1,'rgba(255,255,245,1)']],.08);
+  // braises
+  for(let i=0;i<90;i++){const d=80+r()*760,off=(r()-.5)*(30+d*.22),px=RX-ux*d-uy*off,py=RY-uy*d+ux*off,s=1.5+r()*5*(1-d/900);
+    x.globalAlpha=Math.max(0,1-d/860);x.fillStyle=r()<.5?'#ffd166':'#ff8a3d';ci(px,py,s);x.fill()}
+  x.globalAlpha=1;
+  g=x.createRadialGradient(RX-ux*70,RY-uy*70,0,RX-ux*70,RY-uy*70,190);g.addColorStop(0,'rgba(255,220,140,.75)');g.addColorStop(1,'rgba(255,120,40,0)');x.fillStyle=g;ci(RX-ux*70,RY-uy*70,190);x.fill();
+  x.globalCompositeOperation='source-over';
+  // fusée (même dessin que dans le jeu, en grand)
+  x.save();x.translate(RX,RY);x.rotate(A+Math.PI/2);x.scale(9.5,9.5);x.translate(-9,-13);
+  x.shadowColor='rgba(0,0,0,.35)';x.shadowBlur=3;
+  x.fillStyle='#ff6b6b';x.beginPath();x.moveTo(5,13);x.lineTo(1,19.5);x.lineTo(5,18);x.closePath();x.fill();x.beginPath();x.moveTo(13,13);x.lineTo(17,19.5);x.lineTo(13,18);x.closePath();x.fill();
+  g=x.createLinearGradient(4,0,14,0);g.addColorStop(0,'#ffffff');g.addColorStop(.65,'#f1ecff');g.addColorStop(1,'#b9a8e6');x.fillStyle=g;
+  x.beginPath();x.moveTo(9,1);x.bezierCurveTo(13,5,14,10,13,17);x.lineTo(5,17);x.bezierCurveTo(4,10,5,5,9,1);x.closePath();x.fill();x.shadowBlur=0;
+  x.fillStyle='#ff6b6b';x.beginPath();x.moveTo(9,1);x.bezierCurveTo(10.6,2.6,11.6,4.2,12.2,5.6);x.lineTo(5.8,5.6);x.bezierCurveTo(6.4,4.2,7.4,2.6,9,1);x.closePath();x.fill();
+  x.fillStyle='#2a1160';ci(9,9.5,3);x.fill();x.fillStyle='#6cc4ff';ci(9,9.5,2.2);x.fill();x.fillStyle='rgba(255,255,255,.8)';ci(8.2,8.7,.7);x.fill();
+  x.fillStyle='#8a78c9';x.fillRect(5.4,16,7.2,1.6);x.restore();
+  // la petite lune qui fuse dans le sillage
+  const MX=330,MY=1080,MRr=46;
+  x.globalCompositeOperation='lighter';
+  x.save();x.translate(MX,MY);x.rotate(A);g=x.createLinearGradient(-420,0,0,0);g.addColorStop(0,'rgba(140,200,255,0)');g.addColorStop(1,'rgba(200,230,255,.55)');x.fillStyle=g;
+  x.beginPath();x.moveTo(0,-MRr);x.lineTo(-420,0);x.lineTo(0,MRr);x.closePath();x.fill();x.restore();
+  g=x.createRadialGradient(MX,MY,MRr*.6,MX,MY,MRr*2.4);g.addColorStop(0,'rgba(255,255,255,.45)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;ci(MX,MY,MRr*2.4);x.fill();
+  x.globalCompositeOperation='source-over';
+  x.fillStyle='#fff';ci(MX,MY,MRr);x.fill();x.fillStyle='rgba(42,17,96,.13)';ci(MX+14,MY-10,10);x.fill();ci(MX-16,MY+12,7);x.fill();ci(MX+6,MY+20,5);x.fill();
+  g=x.createRadialGradient(MX-15,MY-15,2,MX,MY,MRr);g.addColorStop(0,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(120,100,200,.35)');x.fillStyle=g;ci(MX,MY,MRr);x.fill();
+  // textes
+  x.textAlign='center';x.textBaseline='alphabetic';
+  x.font=F(700,92);x.fillStyle='#fff';x.shadowColor='rgba(0,0,0,.35)';x.shadowOffsetY=6;x.shadowBlur=0;x.fillText('Orbito',Wc/2,150);x.shadowOffsetY=0;
+  // pastille du mode
+  x.font=F(600,40);const bt=o.badge,bw=x.measureText(bt).width+64;x.fillStyle=o.badgeColor||'#5ce1b5';
+  x.beginPath();x.roundRect(Wc/2-bw/2,190,bw,66,33);x.fill();x.fillStyle='#1b0b45';x.fillText(bt,Wc/2,236);
+  // score géant doré
+  const s=String(o.score),fs=s.length>2?270:330;x.font=F(700,fs);
+  x.shadowColor='rgba(255,180,60,.75)';x.shadowBlur=60;
+  g=x.createLinearGradient(0,330,0,330+fs*.75);g.addColorStop(0,'#fff7d1');g.addColorStop(.5,'#ffd166');g.addColorStop(1,'#ff9e3d');x.fillStyle=g;
+  x.fillText(s,Wc/2,320+fs*.74);x.shadowBlur=0;x.lineWidth=8;x.strokeStyle='rgba(60,20,110,.35)';
+  x.font=F(600,50);x.fillStyle='#fff';x.globalAlpha=.92;x.fillText(o.unit,Wc/2,320+fs*.74+78);x.globalAlpha=1;
+  // appel à l'action
+  x.font=F(700,52);const ct=o.cta,cw=x.measureText(ct).width+100;
+  x.shadowColor='rgba(0,0,0,.35)';x.shadowOffsetY=8;x.fillStyle='#fff';x.beginPath();x.roundRect(Wc/2-cw/2,1196,cw,100,50);x.fill();x.shadowOffsetY=0;x.shadowColor='transparent';
+  x.fillStyle='#2a1160';x.fillText(ct,Wc/2,1263);
+  return c;
+}
+function shareNow(){
+  const rec=!$('rec').hidden;
+  const c=shareCard({score,unit:score===1?'point':'points',cta:'Tu fais mieux ?',
+    badge:mode==='daily'?'Défi du '+DAY_LABEL:rec?'Nouveau record !':mode==='hard'?'Mode difficile':'Mon score',
+    badgeColor:mode==='daily'?'#5ce1b5':rec?'#ffd166':mode==='hard'?'#ff9e8a':'#b9c8ff'});
+  const text=shareText(),title='Orbito : '+score+(score===1?' point':' points');
+  // Dans l'app iPhone : la feuille de partage d'iOS (WhatsApp, Messages, Instagram, Snapchat...)
+  if(NATIVE&&ON){ON.shareImage({image:c.toDataURL('image/png'),text,title}).catch(()=>{});return}
+  if(NATIVE&&PL.Share){PL.Share.share({text}).catch(()=>{});return}
+  // Dans le navigateur : partage du téléphone si possible, sinon l'image à enregistrer + le message à copier
+  c.toBlob(b=>{
+    const f=b&&typeof File!=='undefined'?new File([b],'Orbito-score.png',{type:'image/png'}):null;
+    if(f&&navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],text,title}).catch(e=>{if(e&&e.name!=='AbortError')showShareOv(c,text)});return}
+    showShareOv(c,text);
+  },'image/png');
+}
+function showShareOv(c,text){
+  const u=c.toDataURL('image/png');$('shareImg').src=u;$('shareSave').href=u;$('shareCopy').textContent='Copier le message';$('shareOv').dataset.t=text;$('shareOv').hidden=false;
+}
 
 function update(dt){
   time+=dt;
@@ -471,9 +681,9 @@ function start(m){
   hintT=0;
 }
 function toMenu(){
-  padStop();$('over').hidden=true;mode='classic';state='menu';reset();state='menu';hud();
+  refreshDay();padStop();$('over').hidden=true;mode='classic';state='menu';reset();state='menu';hud();
   $('menuBest').textContent=best?'Meilleur : '+best:'';
-  $('dailyInfo').textContent=dailyBest?'Ton meilleur du jour : '+dailyBest:'les mêmes planètes pour tout le monde';
+  dailyInfo();gcWorld();
   $('menu').hidden=false;$('msg').classList.remove('on');
 }
 function help(m){$('help').hidden=false;$('help').dataset.m=m||''}
@@ -481,22 +691,27 @@ $('helpGo').onclick=e=>{e.stopPropagation();$('help').hidden=true;seenHelp=true;
 $('bHelp').onclick=()=>help('');
 $('bPlay').onclick=()=>{sfx('click');seenHelp?start('classic'):help('classic')};
 $('bHard').onclick=()=>{sfx('click');start('hard')};
-$('bDaily').onclick=()=>{sfx('click');seenHelp?start('daily'):help('daily')};
+$('bDaily').onclick=()=>{sfx('click');refreshDay();seenHelp?start('daily'):help('daily')};
 $('bCalm').onclick=()=>{chime(2,.04);start('calm')};
 $('bSound').onclick=()=>{soundOn=!soundOn;store.set('orbito.sound',soundOn);$('bSound').textContent='Son : '+(soundOn?'activé':'coupé');if(!soundOn)padStop()};
 $('bSound').textContent='Son : '+(soundOn?'activé':'coupé');
 $('menuBtn').addEventListener('pointerdown',e=>e.stopPropagation());
-$('menuBtn').onclick=()=>{if(mode!=='calm'&&score>best){best=score;store.set('orbito.best',best);if(mode==='classic'){marks.best=Math.min(my,planets[top].y);marks.bs=score;saveMarks()}}toMenu()};
+$('menuBtn').onclick=()=>{if(mode!=='calm'&&score>best){best=score;saveBest();if(mode==='classic'){marks.best=Math.min(my,planets[top].y);marks.bs=score;saveMarks()}}toMenu()};
 $('toMenu').onclick=toMenu;
+$('bRank').onclick=()=>{sfx('click');gcShow('')};
+$('overRank').onclick=()=>gcShow(mode);
+$('shareClose').onclick=()=>{$('shareOv').hidden=true};
+$('shareCopy').onclick=()=>{const t=$('shareOv').dataset.t;try{navigator.clipboard.writeText(t).then(()=>{$('shareCopy').textContent='Copié !'},()=>{})}catch(e){}};
 addEventListener('pointerdown',e=>{if(e.target===cv||e.target===document.body||e.target.id==='hud'||e.target.id==='msg')tap()});
 addEventListener('keydown',e=>{if(e.code!=='Space'&&e.code!=='ArrowUp')return;e.preventDefault();if(!$('help').hidden){$('helpGo').click();return}if(state==='menu'&&!$('menu').hidden)start('classic');else tap()});
 // Pubs : jamais pendant les 3 premières parties, au plus une toutes les 90 secondes, jamais en mode calme
 $('again').onclick=()=>{$('over').hidden=true;const go=()=>start();const t=Date.now();if(runs>=3&&t-lastAd>90000){lastAd=t;Ads.interstitial(go)}else go()};
-$('cont').onclick=()=>{used=true;$('over').hidden=true;const back=()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()};Ads.rewarded(()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()})};
-$('copy').onclick=()=>{const t=shareText();try{navigator.clipboard.writeText(t).then(()=>{$('copy').textContent='Copié !'},()=>{$('copy').textContent=t})}catch(e){$('copy').textContent=t}};
+$('cont').onclick=()=>{used=true;$('over').hidden=true;const back=()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()};Ads.rewarded(()=>{rad=planets[cur].orb;state='orbit';inv=2;trail=[];placeMoon();hud()},msg=>{used=false;$('cont').innerHTML='Continuer<small>'+msg+'</small>';$('over').hidden=false})};
+$('copy').onclick=()=>{sfx('click');try{shareNow()}catch(e){}};
 $('noads').onclick=()=>{noAds=true;store.set('orbito.noads',true);$('noads').hidden=true};
 
-window.claude?.hot?.snapshot?.(()=>({best}));
+adsInit();
+gcInit();
 toMenu();
 let last=performance.now();
 function frame(t){const dt=Math.min(.033,(t-last)/1000);last=t;update(dt);draw();requestAnimationFrame(frame)}
